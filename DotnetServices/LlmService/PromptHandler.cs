@@ -4,7 +4,7 @@ using SharedClasses.ResponseDto;
 using System.Runtime.CompilerServices;
 using System.Text;
 using LlmService.Exceptions;
-using SharedClasses.ResponseDto.BehaviourModel;
+using SharedClasses.ResponseDto.BehaviourModel.Raw;
 
 namespace LlmService;
 
@@ -17,7 +17,6 @@ public interface IPromptHandler
         CancellationToken connectionToken = default
     );
 }
-
 
 public class PromptHandler (IChatCompletionService completionService): IPromptHandler 
 {

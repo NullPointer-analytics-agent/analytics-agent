@@ -1,4 +1,4 @@
-﻿namespace SharedClasses.ResponseDto.BehaviourModel;
+﻿namespace SharedClasses.ResponseDto.BehaviourModel.Common;
 
 public class VariableDefinition
 {

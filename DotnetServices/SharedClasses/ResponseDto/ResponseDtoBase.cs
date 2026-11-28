@@ -1,4 +1,4 @@
-﻿using SharedClasses.ResponseDto.BehaviourModel;
+﻿using SharedClasses.ResponseDto.BehaviourModel.Raw;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;

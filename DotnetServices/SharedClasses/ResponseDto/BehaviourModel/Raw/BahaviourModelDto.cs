@@ -1,7 +1,8 @@
-﻿using System.Text.Json;
+﻿using SharedClasses.ResponseDto.BehaviourModel.Common;
+using System.Text.Json;
 
 
-namespace SharedClasses.ResponseDto.BehaviourModel;
+namespace SharedClasses.ResponseDto.BehaviourModel.Raw;
 
 public class BehaviourModelDto: ResponseDtoBase
 {
@@ -9,7 +10,6 @@ public class BehaviourModelDto: ResponseDtoBase
     {
         return JsonSerializer.Deserialize<BehaviourModelDto>(json, OneLine);
     }
-
 
     public bool IsValidPrompt { get; set; }
     public string? ReasonIfInvalid { get; set; }
