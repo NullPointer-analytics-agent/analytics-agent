@@ -44,11 +44,9 @@ while (true)
 
     ResponseDtoBase? responsePart = ResponseDtoBase.FromString(line);
 
-    if(responsePart is ChunkDto chunk)
+    if(responsePart is MessageDto chunk && chunk.MessageType == MessageType.ChunkRecieved)
     {
-        //string text = Regex.Unescape(chunk.ChunkText);
-        //Console.Write(text);
-        Console.Write(chunk.ChunkText);
+        Console.Write(chunk.Message);
     }
     else
         Console.WriteLine(responsePart?.SerializeMultiLine() ?? "Error: response part is null");

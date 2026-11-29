@@ -38,7 +38,6 @@ public class PromptHandler (IChatCompletionService completionService, IBehaviour
         promptParameters.AddSystemPromptsToHistory(history);
         history.AddUserMessage(userPrompt);
 
-        Console.WriteLine("pos1");
         await using IAsyncEnumerator<StreamingChatMessageContent> resultEnumerator = _completionService.GetStreamingChatMessageContentsAsync(
             chatHistory: history,
             executionSettings: promptParameters.PromptExecutionSettings,
@@ -62,7 +61,7 @@ public class PromptHandler (IChatCompletionService completionService, IBehaviour
             string chunkText = resultEnumerator.Current.ToString();
             jsonBuilder.Append(chunkText);
 
-            yield return new ChunkDto(chunkText);
+            yield return new MessageDto(MessageType.ChunkRecieved, chunkText);
         }
 
         BehaviourModelDto? behaviourModel = BehaviourModelDto.FromString(jsonBuilder.ToString());
