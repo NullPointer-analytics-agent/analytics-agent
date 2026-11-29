@@ -5,6 +5,8 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using LlmService.Exceptions;
 using SharedClasses.ResponseDto.BehaviourModel.Raw;
+using SharedClasses.ResponseDto.BehaviourModel.Parsed;
+using SharedClasses.ResponseDto.BehaviourModel;
 
 namespace LlmService;
 
@@ -57,5 +59,11 @@ public class PromptHandler (IChatCompletionService completionService): IPromptHa
         //Todo: advanced validation
         if (behaviourModel == null) throw new InvalidBehaviourModelException();
         yield return behaviourModel;
+
+        ParsedBehaviourModelDto? parsedModel = BehaviourModelMapper.ParseBehaviourModel(behaviourModel);
+
+        if (parsedModel == null) throw new InvalidBehaviourModelException();
+
+        yield return parsedModel;
     }
 }

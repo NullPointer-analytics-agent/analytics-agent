@@ -1,4 +1,5 @@
-﻿using SharedClasses.ResponseDto.BehaviourModel.Raw;
+﻿using SharedClasses.ResponseDto.BehaviourModel.Parsed;
+using SharedClasses.ResponseDto.BehaviourModel.Raw;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,6 +11,7 @@ namespace SharedClasses.ResponseDto;
 [JsonDerivedType(typeof(BehaviourModelDto), "behaviour_model")]
 [JsonDerivedType(typeof(ChunkDto), "chunk_dto")]
 [JsonDerivedType(typeof(SystemStatusDto), "system_status_dto")]
+[JsonDerivedType(typeof(ParsedBehaviourModelDto), "parsed_behaviour_model")]
 public abstract class ResponseDtoBase
 {
     protected static readonly JsonSerializerOptions MultiLine = new()

@@ -1,24 +1,19 @@
 ﻿namespace SharedClasses.ResponseDto.BehaviourModel.Parsed;
 
+
+public enum ExpressionTreeNodeType
+{
+    And, Or, Not,
+
+    Eq, Neq, Gt, Lt, Gte, Lte,
+
+    // In,
+    VariableReference, ConstantValue
+}
+
 public class ParsedExpression
 {
-    public enum ExpressionTreeNodeType
-    {
-        And,
-        Or,
-        Not,
 
-        Eq,
-        Neq,
-        Gt,
-        Lt,
-        Gte,
-        Lte,
-
-        // In,
-        VariableReference,
-        ConstantValue
-    }
 
     public ExpressionTreeNodeType NodeType { get; set; }
 
@@ -37,9 +32,7 @@ public class ParsedExpression
 
 
     //for ConstantValue
-    public string? EnumValue { get; set; }
-    public int? IntValue { get; set; }
-    public bool? BoolValue { get; set; }
+    public ValueContainer? Value { get; set; }
 
     //for In
     //public List<string>? EnumValues { get; set; }
