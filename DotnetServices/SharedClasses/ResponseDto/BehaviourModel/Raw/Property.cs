@@ -1,7 +1,8 @@
-﻿namespace SharedClasses.ResponseDto.BehaviourModel;
+﻿using SharedClasses.ResponseDto.BehaviourModel.Common;
 
 
-public enum PropertyType { Invariant, Reachable, ForbiddenState, DeadlockFree}
+namespace SharedClasses.ResponseDto.BehaviourModel.Raw;
+
 
 public class Property
 {
