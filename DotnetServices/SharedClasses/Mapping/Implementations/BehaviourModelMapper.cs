@@ -1,10 +1,11 @@
 ﻿using SharedClasses.Abstractions;
+using SharedClasses.Mapping.Abstractions;
+using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Common;
-using SharedClasses.Responses.BehaviourModel.Mapping.Abstractions;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
 
-namespace SharedClasses.Responses.BehaviourModel.Mapping.Implementations;
+namespace SharedClasses.Mapping.Implementations;
 
 
 internal class BehaviourModelMapper(
@@ -21,7 +22,7 @@ internal class BehaviourModelMapper(
     {
         ArgumentNullException.ThrowIfNull(definitions);
 
-        DefinitionsDictionary result = new();
+        DefinitionsDictionary result = [];
 
         foreach (VariableDefinition definition in definitions)
         {
@@ -36,7 +37,7 @@ internal class BehaviourModelMapper(
 
     public ParsedBehaviourModelDto? Map(BehaviourModelDto? raw)
     {
-        if(raw == null) throw new ArgumentException();
+        ArgumentNullException.ThrowIfNull(raw);
 
         ParsedBehaviourModelDto result = new();
 

@@ -1,9 +1,10 @@
-﻿using SharedClasses.Responses.BehaviourModel.Common;
-using SharedClasses.Responses.BehaviourModel.Mapping.Abstractions;
+﻿using SharedClasses.Mapping.Abstractions;
+using SharedClasses.Mapping.Misc;
+using SharedClasses.Responses.BehaviourModel.Common;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
 
-namespace SharedClasses.Responses.BehaviourModel.Mapping.Implementations;
+namespace SharedClasses.Mapping.Implementations;
 
 internal class VariabvleStatesParser(IValueParser valueParser) : IVariableStatesParser
 {
@@ -13,10 +14,7 @@ internal class VariabvleStatesParser(IValueParser valueParser) : IVariableStates
     {
         definitions.TryGetValue(raw.ReferencedVariableName, out VariableDefinition? definition);
 
-        if (definition == null)
-        {
-            throw new ArgumentException();
-        }
+        ArgumentNullException.ThrowIfNull(definition);
 
         return new()
         {
@@ -27,7 +25,7 @@ internal class VariabvleStatesParser(IValueParser valueParser) : IVariableStates
 
     public List<ParsedVariableState> Parse(List<VariableState>? raw, DefinitionsDictionary definitions)
     {
-        if (raw == null) throw new ArgumentException();
+        ArgumentNullException.ThrowIfNull(raw);
 
         return raw.Select(state => MapVariableState(state, definitions)).ToList();
     }

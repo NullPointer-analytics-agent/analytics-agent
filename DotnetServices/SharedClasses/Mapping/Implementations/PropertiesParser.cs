@@ -1,13 +1,13 @@
-﻿using SharedClasses.Responses.BehaviourModel.Mapping.Abstractions;
+﻿using SharedClasses.Mapping.Abstractions;
+using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
 
-namespace SharedClasses.Responses.BehaviourModel.Mapping.Implementations;
+namespace SharedClasses.Mapping.Implementations;
 
 internal class PropertiesParser (IExpressionParser expressionParser): IPropertiesParser
 {
     private readonly IExpressionParser _expressionParser = expressionParser;
-
 
     private ParsedProperty ParseProperty(Property raw, DefinitionsDictionary definitions)
     {
@@ -20,7 +20,7 @@ internal class PropertiesParser (IExpressionParser expressionParser): IPropertie
 
     public List<ParsedProperty> Parse(List<Property>? raw, DefinitionsDictionary definitions)
     {
-        if (raw == null) throw new ArgumentException();
+        ArgumentNullException.ThrowIfNull(raw);
 
         return [.. raw.Select(property => ParseProperty(property, definitions))];
     }

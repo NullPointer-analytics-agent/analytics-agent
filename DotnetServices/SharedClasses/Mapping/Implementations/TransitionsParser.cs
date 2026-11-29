@@ -1,9 +1,10 @@
-﻿using SharedClasses.Responses.BehaviourModel.Mapping.Abstractions;
+﻿using SharedClasses.Mapping.Abstractions;
+using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
 
 
-namespace SharedClasses.Responses.BehaviourModel.Mapping.Implementations;
+namespace SharedClasses.Mapping.Implementations;
 
 internal class TransitionsParser (IExpressionParser expressionParser, IVariableStatesParser variableStatesParser): ITransitionsParser
 {
@@ -24,9 +25,9 @@ internal class TransitionsParser (IExpressionParser expressionParser, IVariableS
 
     public List<ParsedTransition> Parse(List<Transition>? raw, DefinitionsDictionary definitions)
     {
-        if (raw == null) throw new ArgumentException();
+        ArgumentNullException.ThrowIfNull(raw);
 
-        HashSet<string> usedNames = new();
+        HashSet<string> usedNames = [];
 
         return [.. raw.Select(transition => ParseTransition(transition, usedNames, definitions))];
     }
