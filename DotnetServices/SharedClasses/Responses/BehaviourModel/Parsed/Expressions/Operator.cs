@@ -13,9 +13,7 @@ public class Operator : Token
 
     public OperatorType OperatorType { get; set; }
 
-    public int SomeInt = 15;
-
-    [JsonIgnore]  public int Priority => OperatorType switch
+    [JsonIgnore] public int Priority => OperatorType switch
     {
         OperatorType.Or => 1,
         OperatorType.And => 2,
@@ -30,8 +28,6 @@ public class Operator : Token
         OperatorType.And or OperatorType.Or => true,
         _ => throw new ArgumentException("Invalid operator type")
     };
-
-
 
     [JsonIgnore] public bool IsUnaryOperator => OperatorType == OperatorType.Not;
     [JsonIgnore] public bool IsLeftBracket => OperatorType == OperatorType.LeftBracket;
