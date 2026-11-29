@@ -1,4 +1,6 @@
-﻿namespace SharedClasses.Responses.BehaviourModel.Parsed;
+﻿using SharedClasses.Responses.BehaviourModel.Parsed.Expressions;
+
+namespace SharedClasses.Responses.BehaviourModel.Parsed;
 
 public class ParsedTransition
 {

@@ -2,6 +2,7 @@
 using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Common;
 using SharedClasses.Responses.BehaviourModel.Parsed;
+using SharedClasses.Responses.BehaviourModel.Parsed.Expressions;
 
 
 namespace SharedClasses.Mapping.Implementations.ExpressionParsing;
@@ -55,8 +56,12 @@ internal static class CompareTokenParser
 
 
         string leftOperand = rawTokens[index];
-        CompareOperatorType operartorType = ParseCompareOperator(rawTokens[index + 1]);
-        string rightOperand = rawTokens[index + 2];
+        index++;
+
+        CompareOperatorType operartorType = ParseCompareOperator(rawTokens[index]);
+        index++;
+
+        string rightOperand = rawTokens[index];
 
 
         string referencedVariableName = string.Empty;
@@ -94,7 +99,6 @@ internal static class CompareTokenParser
         string rawValue = TrimQuotes(leftIsVariable ? rightOperand : leftOperand);
         ValueContainer value = valueParser.Parse(definition, rawValue);
 
-        index += 3;
         return new()
         {
             ReferencedVariableName = referencedVariableName,

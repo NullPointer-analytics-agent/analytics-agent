@@ -1,8 +1,8 @@
-﻿using SharedClasses.Responses.BehaviourModel.Mapping;
+﻿using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
 
-namespace SharedClasses.Responses.BehaviourModel.Mapping.Abstractions;
+namespace SharedClasses.Mapping.Abstractions;
 
 internal interface IVariableStatesParser
 {

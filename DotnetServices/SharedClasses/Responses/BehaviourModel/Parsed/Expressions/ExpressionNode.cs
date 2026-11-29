@@ -1,4 +1,4 @@
-﻿namespace SharedClasses.Responses.BehaviourModel.Parsed;
+﻿namespace SharedClasses.Responses.BehaviourModel.Parsed.Expressions;
 
 
 public enum ExpressionTreeNodeType
@@ -11,7 +11,7 @@ public enum ExpressionTreeNodeType
     VariableReference, ConstantValue
 }
 
-public class ParsedExpression
+public class ExpressionNode
 {
 
 
@@ -19,12 +19,12 @@ public class ParsedExpression
 
 
     //for Not
-    public ParsedExpression? UnaryChild { get; set; }
+    public ExpressionNode? UnaryChild { get; set; }
 
 
     //for other operators
-    public ParsedExpression? LeftChild { get; set; }
-    public ParsedExpression? RightChild { get; set; }
+    public ExpressionNode? LeftChild { get; set; }
+    public ExpressionNode? RightChild { get; set; }
 
 
     //for VariableReference

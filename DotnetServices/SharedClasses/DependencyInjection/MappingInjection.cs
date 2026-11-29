@@ -2,6 +2,7 @@
 using SharedClasses.Abstractions;
 using SharedClasses.Mapping.Abstractions;
 using SharedClasses.Mapping.Implementations;
+using SharedClasses.Mapping.Implementations.ExpressionParsing;
 
 namespace SharedClasses.DependencyInjection;
 

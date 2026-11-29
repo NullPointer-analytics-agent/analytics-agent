@@ -59,7 +59,7 @@ public class PromptHandler (IChatCompletionService completionService, IBehaviour
         BehaviourModelDto? behaviourModel = BehaviourModelDto.FromString(jsonBuilder.ToString());
         //Todo: advanced validation
         if (behaviourModel == null) throw new InvalidBehaviourModelException();
-        yield return behaviourModel;
+       // yield return behaviourModel;
 
         ParsedBehaviourModelDto? parsedModel = _behaviourModelMapper.Map(behaviourModel);
 

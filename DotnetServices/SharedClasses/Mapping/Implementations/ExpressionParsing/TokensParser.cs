@@ -1,5 +1,6 @@
 ﻿using SharedClasses.Mapping.Abstractions;
 using SharedClasses.Mapping.Misc;
+using SharedClasses.Responses.BehaviourModel.Parsed.Expressions;
 
 namespace SharedClasses.Mapping.Implementations.ExpressionParsing;
 
@@ -20,11 +21,12 @@ internal static class TokensParser
 
     public static List<Token>? Parse(string raw, DefinitionsDictionary definitions, IValueParser valueParser)
     {
-        List<Token> tokens = [];
+        if (string.IsNullOrWhiteSpace(raw)) return null;
 
         string[] rawTokens = raw.Split();
 
-        if (rawTokens.Length == 0) return null;
+        List<Token> tokens = [];
+
 
         for (int i = 0; i < rawTokens.Length; i++)
         {

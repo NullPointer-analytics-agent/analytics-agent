@@ -1,7 +1,7 @@
 ﻿using SharedClasses.Mapping.Abstractions;
 using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Common;
-using SharedClasses.Responses.BehaviourModel.Parsed;
+using SharedClasses.Responses.BehaviourModel.Parsed.Expressions;
 
 
 namespace SharedClasses.Mapping.Implementations.ExpressionParsing;
@@ -12,13 +12,18 @@ internal class ExpressionParser (IValueParser valueParser): IExpressionParser
 
     public ParsedExpression? Parse(string? raw, DefinitionsDictionary definitions)
     {
-        
         if (raw == null) return null;
 
-        List<Token>? tokens = TokensParser.Parse(raw, definitions, _valueParser);
+        List<Token>? infix = TokensParser.Parse(raw, definitions, _valueParser);
+        if(infix == null) return null;
+        List<Token> rpn = RpnBuilder.Build(infix);
 
-        if(tokens == null) return null;
-
-        return null;
+        return new()
+        {
+            TokenListLength = infix.Count,
+            Infix = infix,
+            Rpn = rpn,
+            TreeRoot = null
+        };
     }
 }
