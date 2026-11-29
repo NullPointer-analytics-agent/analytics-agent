@@ -18,22 +18,7 @@ internal class BehaviourModelMapper(
     private readonly IPropertiesParser _propertiesParser = propertiesParser;
     private readonly ITransitionsParser _transitionsParser = transitionsParser;
 
-    private static DefinitionsDictionary CreateDefinitionsDictionary(List<VariableDefinition>? definitions)
-    {
-        ArgumentNullException.ThrowIfNull(definitions);
-
-        DefinitionsDictionary result = [];
-
-        foreach (VariableDefinition definition in definitions)
-        {
-            if (!result.TryAdd(definition.VariableName, definition))
-            {
-                throw new ArgumentException("Variable name duplicate");
-            }
-        }
-
-        return result;
-    }
+    
 
     public ParsedBehaviourModelDto? Map(BehaviourModelDto? raw)
     {
@@ -41,7 +26,7 @@ internal class BehaviourModelMapper(
 
         ParsedBehaviourModelDto result = new();
 
-        DefinitionsDictionary definitionsDictionary = CreateDefinitionsDictionary(raw.Definitions);
+        DefinitionsDictionary definitionsDictionary = new(raw.Definitions);
 
         result.Definitions = [.. definitionsDictionary.Values];
         

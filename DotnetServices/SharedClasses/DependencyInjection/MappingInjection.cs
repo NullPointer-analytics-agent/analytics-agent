@@ -3,7 +3,7 @@ using SharedClasses.Abstractions;
 using SharedClasses.Mapping.Abstractions;
 using SharedClasses.Mapping.Implementations;
 
-namespace SharedClasses;
+namespace SharedClasses.DependencyInjection;
 
 public static class MappingInjection
 {

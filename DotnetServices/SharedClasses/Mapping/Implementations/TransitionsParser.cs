@@ -13,7 +13,7 @@ internal class TransitionsParser (IExpressionParser expressionParser, IVariableS
 
     private ParsedTransition ParseTransition(Transition raw, HashSet<string> usedNames, DefinitionsDictionary definitions)
     {
-        if (usedNames.Contains(raw.Name)) throw new ArgumentException();
+        if (!usedNames.Add(raw.Name)) throw new ArgumentException("Transition name duplicate");
 
         return new()
         {

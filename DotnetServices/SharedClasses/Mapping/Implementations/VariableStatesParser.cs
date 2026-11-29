@@ -27,6 +27,6 @@ internal class VariableStatesParser(IValueParser valueParser) : IVariableStatesP
     {
         ArgumentNullException.ThrowIfNull(raw);
 
-        return raw.Select(state => MapVariableState(state, definitions)).ToList();
+        return [.. raw.Select(state => MapVariableState(state, definitions))];
     }
 }

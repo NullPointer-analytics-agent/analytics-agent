@@ -1,7 +1,7 @@
 using Microsoft.SemanticKernel;
 using LlmService;
 using LlmService.Exceptions;
-using SharedClasses;
+using SharedClasses.DependencyInjection;
 
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder();
