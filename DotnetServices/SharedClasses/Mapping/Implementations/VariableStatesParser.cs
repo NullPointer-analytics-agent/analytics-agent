@@ -6,7 +6,7 @@ using SharedClasses.Responses.BehaviourModel.Raw;
 
 namespace SharedClasses.Mapping.Implementations;
 
-internal class VariabvleStatesParser(IValueParser valueParser) : IVariableStatesParser
+internal class VariableStatesParser(IValueParser valueParser) : IVariableStatesParser
 {
     private readonly IValueParser _valueParser = valueParser;
 

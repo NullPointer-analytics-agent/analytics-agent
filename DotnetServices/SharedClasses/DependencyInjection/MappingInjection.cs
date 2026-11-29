@@ -1,7 +1,7 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using SharedClasses.Abstractions;
-using SharedClasses.Responses.BehaviourModel.Mapping.Abstractions;
-using SharedClasses.Responses.BehaviourModel.Mapping.Implementations;
+using SharedClasses.Mapping.Abstractions;
+using SharedClasses.Mapping.Implementations;
 
 namespace SharedClasses;
 
@@ -11,7 +11,7 @@ public static class MappingInjection
     {
         services.AddSingleton<IValueParser, ValueParser>();
 
-        services.AddSingleton<IVariableStatesParser, VariabvleStatesParser>(); // IValueParser
+        services.AddSingleton<IVariableStatesParser, VariableStatesParser>(); // IValueParser
         services.AddSingleton<IExpressionParser, ExpressionParser>(); // IValueParser
 
         services.AddSingleton<IPropertiesParser, PropertiesParser>(); // IExpressionParser
