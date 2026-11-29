@@ -8,6 +8,7 @@ using SharedClasses.Responses.BehaviourModel.Raw;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Abstractions;
 using SharedClasses.Responses.Misc;
+using SharedClasses.Exceptions;
 
 namespace LlmService;
 
@@ -37,6 +38,7 @@ public class PromptHandler (IChatCompletionService completionService, IBehaviour
         promptParameters.AddSystemPromptsToHistory(history);
         history.AddUserMessage(userPrompt);
 
+        Console.WriteLine("pos1");
         await using IAsyncEnumerator<StreamingChatMessageContent> resultEnumerator = _completionService.GetStreamingChatMessageContentsAsync(
             chatHistory: history,
             executionSettings: promptParameters.PromptExecutionSettings,
@@ -45,25 +47,37 @@ public class PromptHandler (IChatCompletionService completionService, IBehaviour
 
         StringBuilder jsonBuilder = new();
 
-
         while (true)
         {
-            if (!await resultEnumerator.MoveNextAsync()) break;
+
+            try
+            {
+                if (!await resultEnumerator.MoveNextAsync()) break;
+            }
+            catch (Exception ex)
+            {
+                throw new LlmConnectionErrorException(ex.Message);
+            }
 
             string chunkText = resultEnumerator.Current.ToString();
             jsonBuilder.Append(chunkText);
 
             yield return new ChunkDto(chunkText);
-        }   
+        }
 
         BehaviourModelDto? behaviourModel = BehaviourModelDto.FromString(jsonBuilder.ToString());
-        //Todo: advanced validation
-        if (behaviourModel == null) throw new InvalidBehaviourModelException();
-       // yield return behaviourModel;
 
-        ParsedBehaviourModelDto? parsedModel = _behaviourModelMapper.Map(behaviourModel);
+        if (behaviourModel == null)
+        {
+            throw new ModelInvalidException("Cannot deserizlize LLM answer");
+        }
 
-        if (parsedModel == null) throw new InvalidBehaviourModelException();
+        if (!behaviourModel.IsValidPrompt)
+        {
+            throw new PromptInvalidException(behaviourModel.ReasonIfInvalid ?? "Unknown reason");
+        }
+
+        ParsedBehaviourModelDto parsedModel = _behaviourModelMapper.Map(behaviourModel);
 
         yield return parsedModel;
     }

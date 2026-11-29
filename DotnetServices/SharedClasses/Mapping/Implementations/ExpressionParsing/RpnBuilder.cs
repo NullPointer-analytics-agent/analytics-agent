@@ -1,7 +1,5 @@
 ﻿using SharedClasses.Responses.BehaviourModel.Parsed.Expressions;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using SharedClasses.Exceptions;
 
 namespace SharedClasses.Mapping.Implementations.ExpressionParsing;
 
@@ -31,7 +29,7 @@ internal static class RpnBuilder
                 {
                     if (openedBrackets == 0)
                     {
-                        throw new ArgumentException("Invalid closing bracket");
+                        throw new ModelInvalidException("Invalid closing bracket");
                     }
 
                     while (true)
@@ -65,7 +63,7 @@ internal static class RpnBuilder
 
         if(openedBrackets > 0)
         {
-            throw new ArgumentException("Missing closing bracket");
+            throw new ModelInvalidException("Missing closing bracket");
         }
 
         while (operatorStack.Count > 0)

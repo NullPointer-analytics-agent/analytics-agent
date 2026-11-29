@@ -11,7 +11,7 @@ namespace SharedClasses.Responses;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(BehaviourModelDto), "behaviour_model")]
 [JsonDerivedType(typeof(ChunkDto), "chunk_dto")]
-[JsonDerivedType(typeof(SystemStatusDto), "system_status_dto")]
+[JsonDerivedType(typeof(MessageDto), "system_status_dto")]
 [JsonDerivedType(typeof(ParsedBehaviourModelDto), "parsed_behaviour_model")]
 public abstract class ResponseDtoBase
 {

@@ -1,7 +1,7 @@
 ﻿using SharedClasses.Mapping.Abstractions;
 using SharedClasses.Responses.BehaviourModel.Common;
 using SharedClasses.Responses.BehaviourModel.Parsed;
-
+using SharedClasses.Exceptions;
 
 namespace SharedClasses.Mapping.Implementations;
 
@@ -18,12 +18,12 @@ public class ValueParser: IValueParser
 
             if (!int.TryParse(rawValue, out int value))
             {
-                throw new ArgumentException("Error parsing integer value");
+                throw new ModelInvalidException("Error parsing integer value");
             }
 
             if (value < definition.IntegerMin || value > definition.IntegerMax)
             {
-                throw new ArgumentException("Integer value is ouf of required range");
+                throw new ModelInvalidException("Integer value is ouf of required range");
             }
 
             container.IntValue = value;
@@ -33,14 +33,14 @@ public class ValueParser: IValueParser
 
             if (!bool.TryParse(rawValue, out bool value))
             {
-                throw new ArgumentException("Error parsing boolean value");
+                throw new ModelInvalidException("Error parsing boolean value");
             }
 
             container.BoolValue = value;
         }
         else // Enum
         {
-            if (!definition.EnumValues!.Contains(rawValue)) throw new ArgumentException("Enum value does not match any avaliable value");
+            if (!definition.EnumValues!.Contains(rawValue)) throw new ModelInvalidException("Enum value does not match any avaliable value");
             container.EnumValue = rawValue;
         }
         return container;

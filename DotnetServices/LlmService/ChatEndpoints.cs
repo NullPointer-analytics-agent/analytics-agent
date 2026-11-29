@@ -39,7 +39,7 @@ public static class ChatEndpoints
             connectionToken
         );
 
-        await context.SendDtoAsync(new SystemStatusDto(SystemStatus.RequestStarted), connectionToken);
+        await context.SendDtoAsync(new MessageDto(MessageType.RequestStarted), connectionToken);
         await foreach (ResponseDtoBase part in response)
         {
             await context.SendDtoAsync(part, connectionToken);

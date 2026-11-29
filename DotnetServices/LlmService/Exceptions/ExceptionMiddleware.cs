@@ -1,5 +1,8 @@
 ﻿using SharedClasses.Responses.Misc;
 
+using SharedClasses.Exceptions;
+
+
 namespace LlmService.Exceptions;
 
 public class ExceptionMiddleware: IMiddleware
@@ -10,18 +13,22 @@ public class ExceptionMiddleware: IMiddleware
         {
             await next(context);
         }
-        catch (InvalidLlmNameException)
+        catch (PromptInvalidException ex)
         {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.SendDtoAsync(new SystemStatusDto(SystemStatus.InvalidLlmName), context.RequestAborted);
+            await context.SendDtoAsync(new MessageDto(MessageType.UserPromptInvalid, ex.Message), context.RequestAborted);
         }
-        catch (InvalidBehaviourModelException)
+        catch (ModelInvalidException ex)
         {
-            await context.SendDtoAsync(new SystemStatusDto(SystemStatus.BehaviourModelInvalid), context.RequestAborted);
+            await context.SendDtoAsync(new MessageDto(MessageType.BehaviourModelInvalid, ex.Message), context.RequestAborted);
         }
-        catch (OperationCanceledException)
+        catch (LlmConnectionErrorException ex)
         {
-
+            await context.SendDtoAsync(new MessageDto(MessageType.LlmConnectionError, ex.Message), context.RequestAborted);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            await context.SendDtoAsync(new MessageDto(MessageType.UnknownException, ex.Message), context.RequestAborted);
         }
     }
 }

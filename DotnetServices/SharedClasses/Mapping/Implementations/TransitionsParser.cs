@@ -2,7 +2,7 @@
 using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
-
+using SharedClasses.Exceptions;
 
 namespace SharedClasses.Mapping.Implementations;
 
@@ -13,7 +13,7 @@ internal class TransitionsParser (IExpressionParser expressionParser, IVariableS
 
     private ParsedTransition ParseTransition(Transition raw, HashSet<string> usedNames, DefinitionsDictionary definitions)
     {
-        if (!usedNames.Add(raw.Name)) throw new ArgumentException("Transition name duplicate");
+        if (!usedNames.Add(raw.Name)) throw new ModelInvalidException("Transition name duplicate");
 
         return new()
         {

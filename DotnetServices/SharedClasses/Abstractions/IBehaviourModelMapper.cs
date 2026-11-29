@@ -5,5 +5,5 @@ namespace SharedClasses.Abstractions;
 
 public interface IBehaviourModelMapper
 {
-    ParsedBehaviourModelDto? Map(BehaviourModelDto? raw);
+    ParsedBehaviourModelDto Map(BehaviourModelDto raw);
 }

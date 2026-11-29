@@ -1,4 +1,5 @@
-﻿using SharedClasses.Mapping.Abstractions;
+﻿using SharedClasses.Exceptions;
+using SharedClasses.Mapping.Abstractions;
 using SharedClasses.Mapping.Misc;
 using SharedClasses.Responses.BehaviourModel.Common;
 using SharedClasses.Responses.BehaviourModel.Parsed;
@@ -19,7 +20,7 @@ internal static class CompareTokenParser
             "lt" => CompareOperatorType.Less,
             "gte" => CompareOperatorType.GreaterOrEqual,
             "lte" => CompareOperatorType.LessOrEqual,
-            _ => throw new ArgumentException("Invalid compare operator")
+            _ => throw new ModelInvalidException("Invalid compare operator")
         };
     }
 
@@ -34,7 +35,7 @@ internal static class CompareTokenParser
         {
             if (rawValue[^1] != '\'')
             {
-                throw new ArgumentException("Start quote without end quote");
+                throw new ModelInvalidException("Start quote without end quote");
             }
 
             return rawValue[1..^1];
@@ -42,7 +43,7 @@ internal static class CompareTokenParser
 
         if (rawValue[^1] == '\'')
         {
-            throw new ArgumentException("End quote without start quote");
+            throw new ModelInvalidException("End quote without start quote");
         }
         return rawValue;
     }
@@ -51,7 +52,7 @@ internal static class CompareTokenParser
     {
         if (rawTokens.Length < index + 3)
         {
-            throw new ArgumentException("Missing tokens");
+            throw new ModelInvalidException("Missing tokens");
         }
 
 
@@ -79,7 +80,7 @@ internal static class CompareTokenParser
         {
             if (referencedVariableName != string.Empty)
             {
-                throw new ArgumentException("Cannot compare two variables");
+                throw new ModelInvalidException("Cannot compare two variables");
             }
             leftIsVariable = false;
             referencedVariableName = rightOperand;
@@ -87,13 +88,13 @@ internal static class CompareTokenParser
 
         if (referencedVariableName == string.Empty)
         {
-            throw new ArgumentException("No variables in compare expression");
+            throw new ModelInvalidException("No variables in compare expression");
         }
 
         definitions.TryGetValue(referencedVariableName, out VariableDefinition? definition);
         if (definition == null)
         {
-            throw new ArgumentException("Unknown variable name in expression");
+            throw new ModelInvalidException("Unknown variable name in expression");
         }
 
         string rawValue = TrimQuotes(leftIsVariable ? rightOperand : leftOperand);

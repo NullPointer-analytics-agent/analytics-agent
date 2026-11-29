@@ -20,10 +20,8 @@ internal class BehaviourModelMapper(
 
     
 
-    public ParsedBehaviourModelDto? Map(BehaviourModelDto? raw)
+    public ParsedBehaviourModelDto Map(BehaviourModelDto raw)
     {
-        ArgumentNullException.ThrowIfNull(raw);
-
         ParsedBehaviourModelDto result = new();
 
         DefinitionsDictionary definitionsDictionary = new(raw.Definitions);
