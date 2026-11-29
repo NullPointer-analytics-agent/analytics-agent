@@ -1,12 +1,13 @@
 ﻿using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
-using SharedClasses.ResponseDto;
+using SharedClasses.Responses;
 using System.Runtime.CompilerServices;
 using System.Text;
 using LlmService.Exceptions;
-using SharedClasses.ResponseDto.BehaviourModel.Raw;
-using SharedClasses.ResponseDto.BehaviourModel.Parsed;
-using SharedClasses.ResponseDto.BehaviourModel;
+using SharedClasses.Responses.BehaviourModel.Raw;
+using SharedClasses.Responses.BehaviourModel.Parsed;
+using SharedClasses.Abstractions;
+using SharedClasses.Responses.Misc;
 
 namespace LlmService;
 
@@ -20,10 +21,10 @@ public interface IPromptHandler
     );
 }
 
-public class PromptHandler (IChatCompletionService completionService): IPromptHandler 
+public class PromptHandler (IChatCompletionService completionService, IBehaviourModelMapper behaviourModelMapper): IPromptHandler 
 {
     private readonly IChatCompletionService _completionService = completionService;
-
+    private readonly IBehaviourModelMapper _behaviourModelMapper = behaviourModelMapper;
 
     public async IAsyncEnumerable<ResponseDtoBase> GenerateAnswerAsync(
         string userPrompt,
@@ -60,7 +61,7 @@ public class PromptHandler (IChatCompletionService completionService): IPromptHa
         if (behaviourModel == null) throw new InvalidBehaviourModelException();
         yield return behaviourModel;
 
-        ParsedBehaviourModelDto? parsedModel = BehaviourModelMapper.ParseBehaviourModel(behaviourModel);
+        ParsedBehaviourModelDto? parsedModel = _behaviourModelMapper.Map(behaviourModel);
 
         if (parsedModel == null) throw new InvalidBehaviourModelException();
 

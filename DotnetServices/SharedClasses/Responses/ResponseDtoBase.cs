@@ -1,11 +1,12 @@
-﻿using SharedClasses.ResponseDto.BehaviourModel.Parsed;
-using SharedClasses.ResponseDto.BehaviourModel.Raw;
+﻿using SharedClasses.Responses.BehaviourModel.Parsed;
+using SharedClasses.Responses.BehaviourModel.Raw;
+using SharedClasses.Responses.Misc;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
 
-namespace SharedClasses.ResponseDto;
+namespace SharedClasses.Responses;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(BehaviourModelDto), "behaviour_model")]

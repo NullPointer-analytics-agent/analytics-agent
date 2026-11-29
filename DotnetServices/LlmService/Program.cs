@@ -1,12 +1,15 @@
 using Microsoft.SemanticKernel;
 using LlmService;
 using LlmService.Exceptions;
+using SharedClasses;
+
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder();
 
 builder.Services.AddSingleton<PromptParameters>();
 builder.Services.AddSingleton<IPromptHandler, PromptHandler>();
 builder.Services.AddTransient<ExceptionMiddleware>();
+builder.Services.AddModelMapping();
 
 var maiApiUrl = builder.Configuration["LlmSettings:MaiApiUrl"] ?? "https://api-ai.mai.ru/v1";
 var maiApiKey = builder.Configuration["LlmSettings:MaiApiKey"] ?? "none";

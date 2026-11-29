@@ -1,8 +1,9 @@
 ﻿using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
-using SharedClasses;
-using SharedClasses.ResponseDto;
 using LlmService.Exceptions;
+using SharedClasses.Responses;
+using SharedClasses.Responses.Misc;
+using SharedClasses.Requests;
 
 namespace LlmService;
 

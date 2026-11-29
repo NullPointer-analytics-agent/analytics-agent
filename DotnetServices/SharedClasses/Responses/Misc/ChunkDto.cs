@@ -1,4 +1,4 @@
-﻿namespace SharedClasses.ResponseDto;
+﻿namespace SharedClasses.Responses.Misc;
 
 public class ChunkDto(string chunkText): ResponseDtoBase
 {

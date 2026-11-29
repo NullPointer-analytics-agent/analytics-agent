@@ -1,6 +1,6 @@
-﻿using SharedClasses.ResponseDto.BehaviourModel.Common;
+﻿using SharedClasses.Responses.BehaviourModel.Common;
 
-namespace SharedClasses.ResponseDto.BehaviourModel.Parsed;
+namespace SharedClasses.Responses.BehaviourModel.Parsed;
 
 public class ParsedProperty
 {

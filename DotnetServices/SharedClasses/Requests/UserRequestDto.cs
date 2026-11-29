@@ -1,4 +1,4 @@
-﻿namespace SharedClasses;
+﻿namespace SharedClasses.Requests;
 
 public class UserRequestDto
 {

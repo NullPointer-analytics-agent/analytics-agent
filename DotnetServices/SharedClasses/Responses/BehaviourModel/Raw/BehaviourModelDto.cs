@@ -1,8 +1,8 @@
-﻿using SharedClasses.ResponseDto.BehaviourModel.Common;
+﻿using SharedClasses.Responses.BehaviourModel.Common;
 using System.Text.Json;
 
 
-namespace SharedClasses.ResponseDto.BehaviourModel.Raw;
+namespace SharedClasses.Responses.BehaviourModel.Raw;
 
 public class BehaviourModelDto: ResponseDtoBase
 {

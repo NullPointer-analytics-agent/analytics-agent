@@ -1,4 +1,4 @@
-﻿namespace SharedClasses.ResponseDto.BehaviourModel.Parsed;
+﻿namespace SharedClasses.Responses.BehaviourModel.Parsed;
 
 public class ParsedTransition
 {

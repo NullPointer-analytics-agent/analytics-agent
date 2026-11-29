@@ -1,6 +1,6 @@
 ﻿using Microsoft.SemanticKernel.ChatCompletion;
 using Microsoft.SemanticKernel.Connectors.OpenAI;
-using SharedClasses.ResponseDto.BehaviourModel.Raw;
+using SharedClasses.Responses.BehaviourModel.Raw;
 
 namespace LlmService;
 

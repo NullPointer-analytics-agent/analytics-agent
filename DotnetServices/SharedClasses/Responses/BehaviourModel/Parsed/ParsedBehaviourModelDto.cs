@@ -1,10 +1,10 @@
-﻿using SharedClasses.ResponseDto.BehaviourModel.Common;
-using SharedClasses.ResponseDto.BehaviourModel.Raw;
+﻿using SharedClasses.Responses.BehaviourModel.Common;
+using SharedClasses.Responses.BehaviourModel.Raw;
 using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace SharedClasses.ResponseDto.BehaviourModel.Parsed;
+namespace SharedClasses.Responses.BehaviourModel.Parsed;
 
 public class ParsedBehaviourModelDto : ResponseDtoBase
 {

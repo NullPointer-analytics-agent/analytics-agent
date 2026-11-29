@@ -1,4 +1,4 @@
-﻿namespace SharedClasses.ResponseDto.BehaviourModel.Raw;
+﻿namespace SharedClasses.Responses.BehaviourModel.Raw;
 
 public class Transition
 {
