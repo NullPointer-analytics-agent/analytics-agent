@@ -1,6 +1,6 @@
 ﻿using Microsoft.SemanticKernel.ChatCompletion;
 using Microsoft.SemanticKernel.Connectors.OpenAI;
-using SharedClasses.ResponseDto.BehaviourModel.Raw;
+using SharedClasses.Responses.BehaviourModel.Raw;
 
 namespace LlmService;
 
@@ -14,10 +14,10 @@ public class PromptParameters
 
     public void AddSystemPromptsToHistory(ChatHistory history)
     {
-        history.AddSystemMessage(prompt);
+        history.AddSystemMessage(Prompt);
     }
 
-    private string prompt => """
+    private string Prompt => """
     # Task
     Convert the user's natural language description of a system into a strict formal state-transition model (JSON).
 

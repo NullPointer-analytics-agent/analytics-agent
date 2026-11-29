@@ -1,5 +1,6 @@
-﻿using SharedClasses;
-using SharedClasses.ResponseDto;
+﻿using SharedClasses.Requests;
+using SharedClasses.Responses;
+using SharedClasses.Responses.Misc;
 using System.Net.Http.Json;
 //using System.Text.RegularExpressions;
 

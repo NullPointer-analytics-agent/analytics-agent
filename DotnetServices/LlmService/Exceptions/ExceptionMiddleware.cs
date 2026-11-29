@@ -1,4 +1,4 @@
-﻿using SharedClasses.ResponseDto;
+﻿using SharedClasses.Responses.Misc;
 
 namespace LlmService.Exceptions;
 
