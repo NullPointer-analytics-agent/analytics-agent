@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import type { ParsedExpression, Token } from '@/api/behaviour'
-import ExpressionTree from './ExpressionTree.vue'
 import {
   isMessageDto,
   isParsedBehaviourModelDto,
@@ -55,11 +54,16 @@ const sessions = ref<Session[]>(loadSessions())
 const sidebarOpen = ref(true)
 const searchQuery = ref('')
 const requirements = ref('')
+
+if (authStore.isAuthenticated) {
+  requirements.value = sessionStorage.getItem('analytics-agent-pending-requirements') ?? ''
+  sessionStorage.removeItem('analytics-agent-pending-requirements')
+}
 const activeSessionId = ref<number | null>(null)
 const loadingSessionId = ref<number | null>(null)
 const openMenu = ref<string | null>(null)
 const pendingDeleteId = ref<number | null>(null)
-const pendingDelete = computed(() => sessions.value.find((s) => s.id === pendingDeleteId.value))
+const pendingDelete = computed(() => sessions.value.find(s => s.id === pendingDeleteId.value))
 
 function toggleMenu(key: string) {
   openMenu.value = openMenu.value === key ? null : key
@@ -76,7 +80,7 @@ function confirmDelete() {
   abortControllers.get(id)?.abort()
   abortControllers.delete(id)
   if (loadingSessionId.value === id) loadingSessionId.value = null
-  sessions.value = sessions.value.filter((s) => s.id !== id)
+  sessions.value = sessions.value.filter(s => s.id !== id)
   if (activeSessionId.value === id) {
     newDialog()
     isLoading.value = false
@@ -152,13 +156,13 @@ function formatToken(token: Token): string {
     return operators[token.OperatorType] ?? '?'
   }
 
-  const operators: Record<string, string> = {
-    Equal: '==',
-    NotEqual: '!=',
-    Greater: '>',
-    Less: '<',
-    GreaterOrEqual: '>=',
-    LessOrEqual: '<=',
+  const operators: Record<number, string> = {
+    0: '==',
+    1: '!=',
+    2: '>',
+    3: '<',
+    4: '>=',
+    5: '<=',
   }
 
   const variable = token.ReferencedVariableName
@@ -168,70 +172,6 @@ function formatToken(token: Token): string {
   return token.LeftIsVariable
     ? `${variable} ${operator} ${value}`
     : `${value} ${operator} ${variable}`
-}
-
-// Узел дерева выражения
-type ExpressionTreeNode =
-  | {
-      kind: 'operator'
-      label: string
-      children: ExpressionTreeNode[]
-    }
-  | {
-      kind: 'operand'
-      label: string
-    }
-
-function buildExpressionTree(rpn: Token[] | null): ExpressionTreeNode | null {
-  if (!rpn?.length) return null
-
-  const stack: ExpressionTreeNode[] = []
-
-  for (const token of rpn) {
-    if (token.token_type === 'operator') {
-      switch (token.OperatorType) {
-        case 'Not': {
-          if (stack.length < 1) return null
-          const child = stack.pop()!
-          stack.push({
-            kind: 'operator',
-            label: 'NOT',
-            children: [child],
-          })
-          break
-        }
-
-        case 'And':
-        case 'Or': {
-          if (stack.length < 2) return null
-          const right = stack.pop()!
-          const left = stack.pop()!
-          stack.push({
-            kind: 'operator',
-            label: token.OperatorType.toUpperCase(),
-            children: [left, right],
-          })
-          break
-        }
-
-        case 'LeftBracket':
-        case 'RightBracket':
-          return null
-
-        default:
-          return null
-      }
-    } else {
-      stack.push({
-        kind: 'operand',
-        label: formatToken(token),
-      })
-    }
-  }
-  if (stack.length !== 1) return null
-  const [root] = stack
-  if (!root) return null
-  return root
 }
 
 function formatExpression(
@@ -283,18 +223,17 @@ async function askLLM(sessionId: number | null) {
   function handleFrame(frame: ResponseFrame) {
     if (isMessageDto(frame)) {
       switch (frame.MessageType) {
-        case 'RequestStarted':
+        case 1:
           break
 
-        case 'ChunkRecieved':
+        case 5:
           break
 
         default: {
           receivedError = true
 
-          const message =
-            frame.MessageType + ': ' + (frame.Message || 'Ошибка при обработке запроса')
-          console.log('LLM Error:', message, frame.MessageType)
+          const message = frame.Message || 'Ошибка при обработке запроса'
+
           currentSession.status = 'error'
           currentSession.statusText = message
           currentSession.model = null
@@ -413,7 +352,6 @@ async function askLLM(sessionId: number | null) {
 function edit() {
   const currentSessionId = activeSessionId.value
   if (currentSessionId !== null && abortControllers.has(currentSessionId)) {
-    // Обрываем запрос именно для этой сессии
     abortControllers.get(currentSessionId)?.abort()
     abortControllers.delete(currentSessionId)
   }
@@ -440,7 +378,7 @@ watch(
     try {
       localStorage.setItem(storageKey.value, JSON.stringify(value))
     } catch {
-      /* Storage unavailable */
+      
     }
   },
   { deep: true },
@@ -471,7 +409,7 @@ function startDialog(): number | null {
     title: value.length > 45 ? `${value.slice(0, 45)}…` : value,
     description: value.length > 85 ? `${value.slice(0, 85)}…` : value,
     requirements: value,
-    date: now.toLocaleString('ru-RU', {/* ... */}),
+    date: now.toLocaleString('ru-RU'),
     createdAt: now.toISOString(),
     status: 'warning',
     statusText: 'Черновик',
@@ -519,14 +457,9 @@ function saveChanges() {
 </script>
 
 <template>
-  <div
-    class="dialog-page"
-    :class="{ 'sidebar-collapsed': !sidebarOpen }"
-    @click="openMenu = null"
-    @keydown.esc="((openMenu = null), (pendingDeleteId = null))"
-  >
+  <div class="dialog-page" :class="{ 'sidebar-collapsed': !sidebarOpen }" @click="openMenu = null" @keydown.esc="openMenu = null; pendingDeleteId = null">
     <aside class="dialog-sidebar" :class="{ collapsed: !sidebarOpen }">
-      <!-- Закреплённая верхняя часть -->
+      
       <div class="sidebar-header">
         <button
           type="button"
@@ -552,9 +485,9 @@ function saveChanges() {
         />
       </div>
 
-      <!-- Прокручиваемая история -->
+      
       <div class="sidebar-history">
-        <!-- СЕГОДНЯ -->
+        
         <div v-if="todaySessions.length > 0" class="sidebar-group">
           <p class="sidebar-group-title">СЕГОДНЯ</p>
 
@@ -573,15 +506,7 @@ function saveChanges() {
               {{ session.description }}
             </p>
             <div class="session-menu" @click.stop>
-              <button
-                type="button"
-                class="session-menu-trigger"
-                aria-label="Действия с диалогом"
-                :aria-expanded="openMenu === 'sidebar-' + session.id"
-                @click="toggleMenu('sidebar-' + session.id)"
-              >
-                ⋮
-              </button>
+              <button type="button" class="session-menu-trigger" aria-label="Действия с диалогом" :aria-expanded="openMenu === 'sidebar-' + session.id" @click="toggleMenu('sidebar-' + session.id)">⋮</button>
               <div v-if="openMenu === 'sidebar-' + session.id" class="session-menu-popup">
                 <button type="button" @click="requestDelete(session.id)">Удалить</button>
               </div>
@@ -589,7 +514,7 @@ function saveChanges() {
           </div>
         </div>
 
-        <!-- ВЧЕРА -->
+        
         <div v-if="yesterdaySessions.length > 0" class="sidebar-group">
           <p class="sidebar-group-title">ВЧЕРА</p>
 
@@ -608,15 +533,7 @@ function saveChanges() {
               {{ session.description }}
             </p>
             <div class="session-menu" @click.stop>
-              <button
-                type="button"
-                class="session-menu-trigger"
-                aria-label="Действия с диалогом"
-                :aria-expanded="openMenu === 'sidebar-' + session.id"
-                @click="toggleMenu('sidebar-' + session.id)"
-              >
-                ⋮
-              </button>
+              <button type="button" class="session-menu-trigger" aria-label="Действия с диалогом" :aria-expanded="openMenu === 'sidebar-' + session.id" @click="toggleMenu('sidebar-' + session.id)">⋮</button>
               <div v-if="openMenu === 'sidebar-' + session.id" class="session-menu-popup">
                 <button type="button" @click="requestDelete(session.id)">Удалить</button>
               </div>
@@ -624,7 +541,7 @@ function saveChanges() {
           </div>
         </div>
 
-        <!-- РАНЕЕ -->
+        
         <div v-if="earlierSessions.length > 0" class="sidebar-group">
           <p class="sidebar-group-title">РАНЕЕ</p>
 
@@ -643,15 +560,7 @@ function saveChanges() {
               {{ session.description }}
             </p>
             <div class="session-menu" @click.stop>
-              <button
-                type="button"
-                class="session-menu-trigger"
-                aria-label="Действия с диалогом"
-                :aria-expanded="openMenu === 'sidebar-' + session.id"
-                @click="toggleMenu('sidebar-' + session.id)"
-              >
-                ⋮
-              </button>
+              <button type="button" class="session-menu-trigger" aria-label="Действия с диалогом" :aria-expanded="openMenu === 'sidebar-' + session.id" @click="toggleMenu('sidebar-' + session.id)">⋮</button>
               <div v-if="openMenu === 'sidebar-' + session.id" class="session-menu-popup">
                 <button type="button" @click="requestDelete(session.id)">Удалить</button>
               </div>
@@ -660,7 +569,7 @@ function saveChanges() {
         </div>
       </div>
 
-      <!-- Закреплённая нижняя часть -->
+      
       <div class="sidebar-user">
         <div class="user-avatar">
           {{ initials }}
@@ -685,7 +594,7 @@ function saveChanges() {
         {{ sidebarOpen ? '‹' : '☰' }}
       </button>
       <div class="dialog-content">
-        <!-- Приветствие -->
+        
         <header v-if="!isStartDialog" class="dialog-welcome">
           <h2>Здравствуйте, {{ firstName }}</h2>
 
@@ -744,7 +653,7 @@ function saveChanges() {
 
         <div v-if="modelResult" class="result-content">
           <div class="result-sections-wrapper">
-            <!-- 1. Переменные состояния (Definitions) -->
+            
             <section class="result-section">
               <h3 class="result-section-title">Переменные состояния</h3>
 
@@ -783,7 +692,7 @@ function saveChanges() {
               </div>
             </section>
 
-            <!-- 2. Начальное состояние (InitialStates) -->
+            
             <section class="result-section">
               <h3 class="result-section-title">Начальное состояние</h3>
               <div class="initial-state-card">
@@ -799,7 +708,7 @@ function saveChanges() {
               </div>
             </section>
 
-            <!-- 3. Свойства (Properties) -->
+            
             <section v-if="modelResult" class="result-section">
               <h3 class="result-section-title">Проверяемые свойства</h3>
               <div class="properties-list">
@@ -808,26 +717,22 @@ function saveChanges() {
                   :key="index"
                   class="property-card"
                 >
-                  <!-- Бейдж типа свойства -->
+                  
                   <div class="property-header">
                     <span class="property-badge" :class="'prop-' + prop.PropertyType.toLowerCase()">
                       {{ formatPropertyName(prop.PropertyType) }}
                     </span>
                   </div>
 
-                  <!-- Сама формула (Guard) -->
+                  
                   <div class="property-guard">
                     <code>{{ formatExpression(prop.Guard) }}</code>
                   </div>
-                  <ExpressionTree
-                    v-if="prop.Guard?.Rpn?.length"
-                    :node="buildExpressionTree(prop.Guard.Rpn)"
-                  />
                 </div>
               </div>
             </section>
 
-            <!-- 3. Переходы (Transitions) -->
+            
             <section class="result-section">
               <h3 class="result-section-title">Переходы (События)</h3>
 
@@ -847,10 +752,6 @@ function saveChanges() {
                       <code class="transition-code">
                         {{ formatExpression(transition.Guard, 'Всегда') }}
                       </code>
-                      <ExpressionTree
-                        v-if="transition.Guard?.Rpn?.length"
-                        :node="buildExpressionTree(transition.Guard.Rpn)"
-                      />
                     </div>
 
                     <div class="transition-row">
@@ -890,20 +791,6 @@ function saveChanges() {
               <button type="button" class="open-session-button" @click="openSession(session)">
                 Открыть
               </button>
-              <div class="session-menu" @click.stop>
-                <button
-                  type="button"
-                  class="session-menu-trigger"
-                  aria-label="Действия с диалогом"
-                  :aria-expanded="openMenu === 'history-' + session.id"
-                  @click="toggleMenu('history-' + session.id)"
-                >
-                  ⋮
-                </button>
-                <div v-if="openMenu === 'history-' + session.id" class="session-menu-popup">
-                  <button type="button" @click="requestDelete(session.id)">Удалить</button>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -922,23 +809,10 @@ function saveChanges() {
       </div>
     </main>
     <Teleport to="body">
-      <div
-        v-if="pendingDelete"
-        class="delete-overlay"
-        @click.self="pendingDeleteId = null"
-        @keydown.esc="pendingDeleteId = null"
-      >
-        <section
-          class="delete-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-title"
-        >
+      <div v-if="pendingDelete" class="delete-overlay" @click.self="pendingDeleteId = null" @keydown.esc="pendingDeleteId = null">
+        <section class="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
           <h3 id="delete-title">Удалить диалог?</h3>
-          <p>
-            Диалог «{{ pendingDelete.title }}» будет удалён из истории. Это действие нельзя
-            отменить.
-          </p>
+          <p>Диалог «{{ pendingDelete.title }}» будет удалён из истории. Это действие нельзя отменить.</p>
           <div class="delete-actions">
             <button type="button" @click="pendingDeleteId = null">Отмена</button>
             <button type="button" class="delete-confirm" @click="confirmDelete">Удалить</button>
@@ -950,105 +824,21 @@ function saveChanges() {
 </template>
 
 <style scoped>
-.sidebar-session {
-  position: relative;
-  padding-right: 38px;
-}
-.sidebar-session > .session-menu {
-  position: absolute;
-  top: 8px;
-  right: 6px;
-}
-.history-row > .session-menu {
-  position: relative;
-  flex-shrink: 0;
-}
-.session-menu-trigger {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: 23px;
-  line-height: 1;
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.session-menu-trigger:hover,
-.session-menu-trigger:focus-visible {
-  background: rgba(128, 128, 128, 0.18);
-}
-.session-menu-popup {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 20;
-  min-width: 120px;
-  padding: 4px;
-  background: #fff;
-  border: 1px solid #dce0e7;
-  border-radius: 8px;
-  box-shadow: 0 5px 18px #0002;
-}
-.session-menu-popup button {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: #b42332;
-  padding: 9px 12px;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 5px;
-}
-.session-menu-popup button:hover {
-  background: #fff0f0;
-}
-.delete-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background: #10182880;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.delete-modal {
-  width: 100%;
-  max-width: 420px;
-  background: #fff;
-  color: #202735;
-  border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 20px 60px #0003;
-  font-family: inherit;
-}
-.delete-modal h3 {
-  margin: 0 0 12px;
-  font-size: 21px;
-}
-.delete-modal p {
-  margin: 0;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.delete-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 24px;
-}
-.delete-actions button {
-  padding: 10px 18px;
-  border: 1px solid #dce0e7;
-  border-radius: 8px;
-  background: #fff;
-  color: #202735;
-  cursor: pointer;
-}
-.delete-actions .delete-confirm {
-  background: #b42332;
-  border-color: #b42332;
-  color: #fff;
-}
+.sidebar-session { position: relative; padding-right: 38px; }
+.sidebar-session > .session-menu { position: absolute; top: 8px; right: 6px; }
+.history-table { max-height: min(320px, 35vh); overflow-y: auto; overscroll-behavior-y: contain; }
+.history-row { min-width: 0; }
+.history-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-menu-trigger { border: 0; background: transparent; color: inherit; font-size: 23px; line-height: 1; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; }
+.session-menu-trigger:hover, .session-menu-trigger:focus-visible { background: rgba(128,128,128,.18); }
+.session-menu-popup { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 120px; padding: 4px; background: #fff; border: 1px solid #dce0e7; border-radius: 8px; box-shadow: 0 5px 18px #0002; }
+.session-menu-popup button { width: 100%; border: 0; background: transparent; color: #b42332; padding: 9px 12px; text-align: left; cursor: pointer; border-radius: 5px; }
+.session-menu-popup button:hover { background: #fff0f0; }
+.delete-overlay { position: fixed; inset: 0; z-index: 9999; background: #10182880; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.delete-modal { width: 100%; max-width: 420px; background: #fff; color: #202735; border-radius: 16px; padding: 24px; box-shadow: 0 20px 60px #0003; font-family: inherit; }
+.delete-modal h3 { margin: 0 0 12px; font-size: 21px; }
+.delete-modal p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.delete-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.delete-actions button { padding: 10px 18px; border: 1px solid #dce0e7; border-radius: 8px; background: #fff; color: #202735; cursor: pointer; }
+.delete-actions .delete-confirm { background: #b42332; border-color: #b42332; color: #fff; }
 </style>
