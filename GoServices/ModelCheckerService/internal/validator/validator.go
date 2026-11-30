@@ -69,6 +69,9 @@ func Validate(model Model) error {
 	if err := ValidateTransitions(model); err != nil {
 		return err
 	}
+	if err := ValidateProperties(model); err != nil {
+		return err
+	}
 	return nil
 }
 func validateVariable(variable Variable, value interface{}) error {

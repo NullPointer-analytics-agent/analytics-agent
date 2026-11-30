@@ -1,0 +1,84 @@
+{
+    "variables": [
+        {
+            "name": "x",
+            "type": "integer",
+            "min": -2,
+            "max": 2
+        }
+    ],
+    "initial": {
+        "x": -1
+    },
+    "transitions": [
+        {
+            "name": "ToZero",
+            "guard": {
+                "lt": [{"var": "x"}, 0]
+            },
+            "effects": [
+                {"set": ["x", 0]}
+            ]
+        },
+        {
+            "name": "ToOne",
+            "guard": {
+                "eq": [{"var": "x"}, 0]
+            },
+            "effects": [
+                {"set": ["x", 1]}
+            ]
+        },
+        {
+            "name": "Reset",
+            "guard": {
+                "gt": [{"var": "x"}, 0]
+            },
+            "effects": [
+                {"set": ["x", -1]}
+            ]
+        }
+    ],
+    "properties": [
+        {
+            "id": "Property1",
+            "type": "deadlock_free"
+        },
+        {
+            "id": "Property2",
+            "type": "invariant",
+            "expression": {
+                "and": [
+                    {"gte": [{"var": "x"}, -1]},
+                    {"lte": [{"var": "x"}, 1]}
+                ]
+            }
+        },
+        {
+            "id": "Property3",
+            "type": "reachable",
+            "expression": {
+                "eq": [{"var": "x"}, 1]
+            }
+        },
+        {
+            "id": "Property4",
+            "type": "reachable",
+            "expression": {
+                "eq": [{"var": "x"}, 2]
+            }
+        },
+        {
+            "id": "Property5",
+            "type": "invariant",
+            "expression": {
+                "not": {
+                    "or": [
+                        {"lt": [{"var": "x"}, -1]},
+                        {"gt": [{"var": "x"}, 1]}
+                    ]
+                }
+            }
+        }
+    ]
+}

@@ -17,6 +17,7 @@ func valueToTLA(value interface{}) (string, error) {
 			return "TRUE", nil
 		}
 		return "FALSE", nil
+
 	case float64:
 		return strconv.FormatFloat(v, 'f', -1, 64), nil
 	case int:
@@ -32,19 +33,47 @@ func valueToTLA(value interface{}) (string, error) {
 	}
 }
 
-func CompileExpression(expr validator.Expression) (string, error) {
-	if len(expr.Eq) == 2 {
-		left, err := valueToTLA(expr.Eq[0])
-		if err != nil {
-			return "", err
-		}
-		right, err := valueToTLA(expr.Eq[1])
-		if err != nil {
-			return "", err
-		}
-		return "(" + left + " = " + right + ")", nil
+func compileComparison(
+	operands []interface{},
+	operator string,
+) (string, error) {
+	if len(operands) != 2 {
+		return "", fmt.Errorf("comparison requires two operands")
 	}
-	if len(expr.In) == 2 {
+	left, err := valueToTLA(operands[0])
+	if err != nil {
+		return "", err
+	}
+	right, err := valueToTLA(operands[1])
+	if err != nil {
+		return "", err
+	}
+	return "(" + left + " " + operator + " " + right + ")", nil
+}
+
+func CompileExpression(expr validator.Expression) (string, error) {
+	if expr.Eq != nil {
+		return compileComparison(expr.Eq, "=")
+	}
+	if expr.Neq != nil {
+		return compileComparison(expr.Neq, "/=")
+	}
+	if expr.Gt != nil {
+		return compileComparison(expr.Gt, ">")
+	}
+	if expr.Lt != nil {
+		return compileComparison(expr.Lt, "<")
+	}
+	if expr.Gte != nil {
+		return compileComparison(expr.Gte, ">=")
+	}
+	if expr.Lte != nil {
+		return compileComparison(expr.Lte, "<=")
+	}
+	if expr.In != nil {
+		if len(expr.In) != 2 {
+			return "", fmt.Errorf("invalid in expression")
+		}
 		left, err := valueToTLA(expr.In[0])
 		if err != nil {
 			return "", err
@@ -61,7 +90,8 @@ func CompileExpression(expr validator.Expression) (string, error) {
 			}
 			parts = append(parts, text)
 		}
-		return "(" + left + " \\in {" + strings.Join(parts, ", ") + "})", nil
+		return "(" + left + " \\in {" +
+			strings.Join(parts, ", ") + "})", nil
 	}
 	if len(expr.And) > 0 {
 		parts := []string{}
