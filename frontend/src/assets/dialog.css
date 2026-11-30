@@ -347,6 +347,7 @@
 }
 
 .transition-code {
+  margin-bottom: 6px;
   background-color: #f1f5f9;
   padding: 6px 10px;
   border-radius: 6px;
