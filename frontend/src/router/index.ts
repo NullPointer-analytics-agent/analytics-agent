@@ -1,32 +1,53 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import HomeView from '../views/HomeView.vue'
+import RegisterView from '../views/RegisterView.vue'
+import LoginView from '../views/LoginView.vue'
+import DialogView from '../views/DialogView.vue'
+import NotFoundView from '../views/NotFoundView.vue'
+import { useAuthStore } from '@/stores/auth.ts'
 
-import axios from 'axios'
-import { useAuthStore } from '@/stores/auth'
+const router = createRouter({
+  history: createWebHistory(import.meta.env.BASE_URL),
+  routes: [
+    {
+      path: '/',
+      name: 'home',
+      component: HomeView,
+      meta: { guestOnly: true },
+    },
+    {
+      path: '/register',
+      name: 'register',
+      component: RegisterView,
+      meta: { guestOnly: true },
+    },
+    {
+      path: '/login',
+      name: 'login',
+      component: LoginView,
+      meta: { guestOnly: true },
+    },
+    {
+      path: '/dialog',
+      name: 'dialog',
+      component: DialogView,
+      meta: { requiresAuth: true },
+    },
 
-export const API_BASE_URL: string = import.meta.env.VITE_API_URL || 'http://localhost:8083/api'
-
-const api = axios.create({
-  baseURL: API_BASE_URL,
+    { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundView },
+  ],
 })
-export default api
 
-api.interceptors.request.use((config) => {
+router.beforeEach((to) => {
   const authStore = useAuthStore()
-  if (authStore.token) {
-    config.headers.Authorization = `Bearer ${authStore.token}`
+
+  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
-  return config
+
+  if (to.meta.guestOnly && authStore.isAuthenticated) {
+    return { name: 'dialog' }
+  }
 })
 
-api.interceptors.response.use(
-  (r) => r,
-  async (error) => {
-    const isLoginRequest = error.config?.url?.includes('/auth/login')
-    if (error.response?.status === 401 && !isLoginRequest) {
-      const authStore = useAuthStore()
-      authStore.logout()
-      const { default: router } = await import('@/router')
-      router.push('/login')
-    }
-    return Promise.reject(error)
-  },
-)
+export default router

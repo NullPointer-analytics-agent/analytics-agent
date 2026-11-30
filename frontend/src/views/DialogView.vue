@@ -1,10 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import { API_BASE_URL } from '@/api'
 import type { ParsedExpression, Token } from '@/api/behaviour'
+import ExpressionTree from './ExpressionTree.vue'
 import {
   isMessageDto,
   isParsedBehaviourModelDto,
+  isOrchestratorStatus,
+  isModelCheckerResult,
+  isOrchestratorError,
+  type CheckerResult,
+  type PropertyResult,
+  type Trace,
+  type Step,
   type ParsedBehaviourModelDto,
   type ResponseFrame,
   type ValueContainer,
@@ -28,6 +37,8 @@ interface Session {
   isLoading: boolean
   statusText: string
   model: ParsedBehaviourModelDto | null
+  orchestratorStatus?: string
+  checkerResult?: CheckerResult
 }
 
 const storageKey = computed(() => `analytics-agent-sessions-${authStore.user?.id ?? 'guest'}`)
@@ -36,15 +47,17 @@ function loadSessions(): Session[] {
     const saved = localStorage.getItem(storageKey.value)
     const parsed: unknown = saved ? JSON.parse(saved) : []
     return Array.isArray(parsed)
-      ? parsed.filter(
-          (item): item is Session =>
-            item !== null &&
-            typeof item === 'object' &&
-            typeof item.id === 'number' &&
-            typeof item.requirements === 'string' &&
-            typeof item.createdAt === 'string' &&
-            typeof item.title === 'string',
-        )
+      ? parsed
+          .filter(
+            (item): item is Session =>
+              item !== null &&
+              typeof item === 'object' &&
+              typeof item.id === 'number' &&
+              typeof item.requirements === 'string' &&
+              typeof item.createdAt === 'string' &&
+              typeof item.title === 'string',
+          )
+          .map((item) => ({ ...item, isLoading: false, orchestratorStatus: '' }))
       : []
   } catch {
     return []
@@ -63,7 +76,7 @@ const activeSessionId = ref<number | null>(null)
 const loadingSessionId = ref<number | null>(null)
 const openMenu = ref<string | null>(null)
 const pendingDeleteId = ref<number | null>(null)
-const pendingDelete = computed(() => sessions.value.find(s => s.id === pendingDeleteId.value))
+const pendingDelete = computed(() => sessions.value.find((s) => s.id === pendingDeleteId.value))
 
 function toggleMenu(key: string) {
   openMenu.value = openMenu.value === key ? null : key
@@ -80,7 +93,7 @@ function confirmDelete() {
   abortControllers.get(id)?.abort()
   abortControllers.delete(id)
   if (loadingSessionId.value === id) loadingSessionId.value = null
-  sessions.value = sessions.value.filter(s => s.id !== id)
+  sessions.value = sessions.value.filter((s) => s.id !== id)
   if (activeSessionId.value === id) {
     newDialog()
     isLoading.value = false
@@ -96,6 +109,23 @@ const isEditing = ref(true)
 const errorLLM = ref<string | null>(null)
 
 const modelResult = ref<ParsedBehaviourModelDto | null>(null)
+
+const activeSession = computed(() => sessions.value.find((s) => s.id === activeSessionId.value))
+const checkerResult = computed(() => activeSession.value?.checkerResult ?? null)
+
+// Свёрнуты ли панели результатов
+const modelCollapsed = ref(false)
+const checkerCollapsed = ref(false)
+
+// Сводка по свойствам — показывается в заголовке панели, даже когда она свёрнута
+const checkerCounts = computed(() => {
+  const results = checkerResult.value?.results ?? []
+  return {
+    holds: results.filter((r) => r.status === 'PROPERTY_HOLDS').length,
+    violated: results.filter((r) => r.status === 'PROPERTY_VIOLATED').length,
+    other: results.filter((r) => r.status === 'TIMEOUT' || r.status === 'ENGINE_ERROR').length,
+  }
+})
 
 const userName = computed(() => authStore.user?.name || 'Имя Фамилия')
 
@@ -156,13 +186,13 @@ function formatToken(token: Token): string {
     return operators[token.OperatorType] ?? '?'
   }
 
-  const operators: Record<number, string> = {
-    0: '==',
-    1: '!=',
-    2: '>',
-    3: '<',
-    4: '>=',
-    5: '<=',
+  const operators: Record<string, string> = {
+    Equal: '==',
+    NotEqual: '!=',
+    Greater: '>',
+    Less: '<',
+    GreaterOrEqual: '>=',
+    LessOrEqual: '<=',
   }
 
   const variable = token.ReferencedVariableName
@@ -172,6 +202,70 @@ function formatToken(token: Token): string {
   return token.LeftIsVariable
     ? `${variable} ${operator} ${value}`
     : `${value} ${operator} ${variable}`
+}
+
+// Узел дерева выражения
+type ExpressionTreeNode =
+  | {
+      kind: 'operator'
+      label: string
+      children: ExpressionTreeNode[]
+    }
+  | {
+      kind: 'operand'
+      label: string
+    }
+
+function buildExpressionTree(rpn: Token[] | null): ExpressionTreeNode | null {
+  if (!rpn?.length) return null
+
+  const stack: ExpressionTreeNode[] = []
+
+  for (const token of rpn) {
+    if (token.token_type === 'operator') {
+      switch (token.OperatorType) {
+        case 'Not': {
+          if (stack.length < 1) return null
+          const child = stack.pop()!
+          stack.push({
+            kind: 'operator',
+            label: 'NOT',
+            children: [child],
+          })
+          break
+        }
+
+        case 'And':
+        case 'Or': {
+          if (stack.length < 2) return null
+          const right = stack.pop()!
+          const left = stack.pop()!
+          stack.push({
+            kind: 'operator',
+            label: token.OperatorType.toUpperCase(),
+            children: [left, right],
+          })
+          break
+        }
+
+        case 'LeftBracket':
+        case 'RightBracket':
+          return null
+
+        default:
+          return null
+      }
+    } else {
+      stack.push({
+        kind: 'operand',
+        label: formatToken(token),
+      })
+    }
+  }
+  if (stack.length !== 1) return null
+  const [root] = stack
+  if (!root) return null
+  return root
 }
 
 function formatExpression(
@@ -192,6 +286,111 @@ function formatPropertyName(type: PropertyType): string {
   }
 
   return names[type] ?? 'Неизвестное свойство'
+}
+
+// --- Оркестратор и Model Checker ---
+const orchestratorStatusTexts: Record<string, string> = {
+  ModelCheckerWorking: 'Модель проверяется в Model Checker…',
+  Finished: '',
+}
+
+function orchestratorStatusText(status: string): string {
+  return status in orchestratorStatusTexts ? orchestratorStatusTexts[status]! : status
+}
+
+const stageNames: Record<string, string> = {
+  llm: 'Ошибка LLM',
+  model_checker: 'Ошибка Model Checker',
+}
+
+const checkerPropertyNames: Record<string, string> = {
+  invariant: 'Инвариант',
+  reachable: 'Достижимость',
+  forbidden_state: 'Запрещённое состояние',
+  deadlock_free: 'Отсутствие тупиков',
+}
+
+const propertyStatusTexts: Record<string, string> = {
+  PROPERTY_HOLDS: 'Выполняется',
+  PROPERTY_VIOLATED: 'Нарушено',
+  TIMEOUT: 'Таймаут',
+  ENGINE_ERROR: 'Ошибка движка',
+}
+
+const propertyStatusClasses: Record<string, string> = {
+  PROPERTY_HOLDS: 'success',
+  PROPERTY_VIOLATED: 'error',
+  TIMEOUT: 'warning',
+  ENGINE_ERROR: 'error',
+}
+
+function normalizePropertyType(type: string): string {
+  return type.replace(/_/g, '').toLowerCase()
+}
+
+// Формула свойства из модели. В результате проверки нет формулы, только property_id,
+// поэтому сопоставляем по порядку и типу; если не совпало — формулу не показываем.
+function propertyFormula(result: PropertyResult, index: number): string | null {
+  const property = modelResult.value?.Properties?.[index]
+  if (!property?.Guard?.Infix?.length) return null
+  if (
+    normalizePropertyType(property.PropertyType) !== normalizePropertyType(result.property_type)
+  ) {
+    return null
+  }
+  return formatExpression(property.Guard)
+}
+
+interface TraceVar {
+  name: string
+  value: string
+  prev?: string // значение на предыдущем шаге, если переменная изменилась
+  changed: boolean
+}
+
+interface TraceRow {
+  step: Step
+  vars: TraceVar[]
+}
+
+type TraceKind = 'counterexample' | 'witness'
+
+// Для каждого шага помечаем переменные, изменившиеся по сравнению с предыдущим шагом
+function traceRows(trace: Trace): TraceRow[] {
+  let previous: Step['state'] | null = null
+  return trace.steps.map((step) => {
+    const before = previous
+    const vars = Object.entries(step.state).map(([name, value]) => {
+      const changed = before !== null && before[name] !== value
+      return {
+        name,
+        value: String(value),
+        prev: changed && before !== null && name in before ? String(before[name]) : undefined,
+        changed,
+      }
+    })
+    previous = step.state
+    return { step, vars }
+  })
+}
+
+function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; rows: TraceRow[] }[] {
+  const traces: { kind: TraceKind; title: string; rows: TraceRow[] }[] = []
+  if (result.counterexample) {
+    traces.push({
+      kind: 'counterexample',
+      title: 'Контрпример',
+      rows: traceRows(result.counterexample),
+    })
+  }
+  if (result.witness) {
+    traces.push({
+      kind: 'witness',
+      title: 'Свидетельство достижимости',
+      rows: traceRows(result.witness),
+    })
+  }
+  return traces
 }
 
 async function askLLM(sessionId: number | null) {
@@ -216,24 +415,60 @@ async function askLLM(sessionId: number | null) {
   errorLLM.value = null
   modelResult.value = null
   currentSession.model = null
+  currentSession.orchestratorStatus = ''
+  currentSession.checkerResult = undefined
+  modelCollapsed.value = false
+  checkerCollapsed.value = false
 
   let receivedModel = false
   let receivedError = false
 
   function handleFrame(frame: ResponseFrame) {
+    if (isOrchestratorStatus(frame)) {
+      currentSession.orchestratorStatus = orchestratorStatusText(frame.status)
+      return
+    }
+
+    if (isModelCheckerResult(frame)) {
+      // PROPERTY_VIOLATED и CHECK_INCOMPLETE — это результат проверки, а не ошибка сервера
+      currentSession.checkerResult = frame.result
+      return
+    }
+
+    if (isOrchestratorError(frame)) {
+      receivedError = true
+      const message = `${stageNames[frame.stage] ?? 'Ошибка оркестратора'}: ${
+        frame.message || 'Ошибка при обработке запроса'
+      }`
+      currentSession.status = 'error'
+      currentSession.statusText = message
+      currentSession.orchestratorStatus = ''
+      if (!receivedModel) currentSession.model = null // уже полученную модель не стираем
+
+      if (activeSessionId.value === sessionId) {
+        errorLLM.value = message
+        if (!receivedModel) {
+          modelResult.value = null
+          isEditing.value = true
+        }
+      }
+      return
+    }
+
     if (isMessageDto(frame)) {
       switch (frame.MessageType) {
-        case 1:
+        case 'RequestStarted':
           break
 
-        case 5:
+        case 'ChunkRecieved':
           break
 
         default: {
           receivedError = true
 
-          const message = frame.Message || 'Ошибка при обработке запроса'
-
+          const message =
+            frame.MessageType + ': ' + (frame.Message || 'Ошибка при обработке запроса')
+          console.log('LLM Error:', message, frame.MessageType)
           currentSession.status = 'error'
           currentSession.statusText = message
           currentSession.model = null
@@ -264,12 +499,23 @@ async function askLLM(sessionId: number | null) {
   }
 
   try {
-    const response = await fetch(`${import.meta.env.VITE_LLM_API_URL}/chat`, {
+    // Шлюз: POST /api/chat/ (слэш в конце важен — без него возможен редирект, и POST превратится в GET)
+    const response = await fetch(`${API_BASE_URL}/chat/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/x-ndjson',
+        Authorization: `Bearer ${authStore.token}`,
+      },
       body: JSON.stringify({ Prompt: requirements.value }),
       signal: controller.signal,
     })
+
+    if (response.status === 401) {
+      authStore.logout()
+      router.push('/login')
+      throw new Error('Сессия истекла, войдите снова')
+    }
 
     if (!response.ok) {
       throw new Error(`Ошибка сервера: ${response.status}`)
@@ -337,6 +583,7 @@ async function askLLM(sessionId: number | null) {
     if (abortControllers.get(sessionId) === controller) {
       abortControllers.delete(sessionId)
       currentSession.isLoading = false
+      currentSession.orchestratorStatus = ''
     }
 
     if (activeSessionId.value === sessionId) {
@@ -352,6 +599,7 @@ async function askLLM(sessionId: number | null) {
 function edit() {
   const currentSessionId = activeSessionId.value
   if (currentSessionId !== null && abortControllers.has(currentSessionId)) {
+    // Обрываем запрос именно для этой сессии
     abortControllers.get(currentSessionId)?.abort()
     abortControllers.delete(currentSessionId)
   }
@@ -360,6 +608,8 @@ function edit() {
   if (session) {
     session.status = 'warning'
     session.statusText = ''
+    session.isLoading = false
+    session.orchestratorStatus = ''
   }
 
   isLoading.value = false
@@ -378,7 +628,7 @@ watch(
     try {
       localStorage.setItem(storageKey.value, JSON.stringify(value))
     } catch {
-      
+      /* Storage unavailable */
     }
   },
   { deep: true },
@@ -409,7 +659,7 @@ function startDialog(): number | null {
     title: value.length > 45 ? `${value.slice(0, 45)}…` : value,
     description: value.length > 85 ? `${value.slice(0, 85)}…` : value,
     requirements: value,
-    date: now.toLocaleString('ru-RU'),
+    date: now.toLocaleString('ru-RU', {/* ... */}),
     createdAt: now.toISOString(),
     status: 'warning',
     statusText: 'Черновик',
@@ -436,6 +686,8 @@ function handleStartDialog() {
 }
 
 function openSession(session: Session) {
+  modelCollapsed.value = false
+  checkerCollapsed.value = false
   activeSessionId.value = session.id
   requirements.value = session.requirements
   modelResult.value = session.model
@@ -457,9 +709,14 @@ function saveChanges() {
 </script>
 
 <template>
-  <div class="dialog-page" :class="{ 'sidebar-collapsed': !sidebarOpen }" @click="openMenu = null" @keydown.esc="openMenu = null; pendingDeleteId = null">
+  <div
+    class="dialog-page"
+    :class="{ 'sidebar-collapsed': !sidebarOpen }"
+    @click="openMenu = null"
+    @keydown.esc="((openMenu = null), (pendingDeleteId = null))"
+  >
     <aside class="dialog-sidebar" :class="{ collapsed: !sidebarOpen }">
-      
+      <!-- Закреплённая верхняя часть -->
       <div class="sidebar-header">
         <button
           type="button"
@@ -485,9 +742,9 @@ function saveChanges() {
         />
       </div>
 
-      
+      <!-- Прокручиваемая история -->
       <div class="sidebar-history">
-        
+        <!-- СЕГОДНЯ -->
         <div v-if="todaySessions.length > 0" class="sidebar-group">
           <p class="sidebar-group-title">СЕГОДНЯ</p>
 
@@ -506,7 +763,15 @@ function saveChanges() {
               {{ session.description }}
             </p>
             <div class="session-menu" @click.stop>
-              <button type="button" class="session-menu-trigger" aria-label="Действия с диалогом" :aria-expanded="openMenu === 'sidebar-' + session.id" @click="toggleMenu('sidebar-' + session.id)">⋮</button>
+              <button
+                type="button"
+                class="session-menu-trigger"
+                aria-label="Действия с диалогом"
+                :aria-expanded="openMenu === 'sidebar-' + session.id"
+                @click="toggleMenu('sidebar-' + session.id)"
+              >
+                ⋮
+              </button>
               <div v-if="openMenu === 'sidebar-' + session.id" class="session-menu-popup">
                 <button type="button" @click="requestDelete(session.id)">Удалить</button>
               </div>
@@ -514,7 +779,7 @@ function saveChanges() {
           </div>
         </div>
 
-        
+        <!-- ВЧЕРА -->
         <div v-if="yesterdaySessions.length > 0" class="sidebar-group">
           <p class="sidebar-group-title">ВЧЕРА</p>
 
@@ -533,7 +798,15 @@ function saveChanges() {
               {{ session.description }}
             </p>
             <div class="session-menu" @click.stop>
-              <button type="button" class="session-menu-trigger" aria-label="Действия с диалогом" :aria-expanded="openMenu === 'sidebar-' + session.id" @click="toggleMenu('sidebar-' + session.id)">⋮</button>
+              <button
+                type="button"
+                class="session-menu-trigger"
+                aria-label="Действия с диалогом"
+                :aria-expanded="openMenu === 'sidebar-' + session.id"
+                @click="toggleMenu('sidebar-' + session.id)"
+              >
+                ⋮
+              </button>
               <div v-if="openMenu === 'sidebar-' + session.id" class="session-menu-popup">
                 <button type="button" @click="requestDelete(session.id)">Удалить</button>
               </div>
@@ -541,7 +814,7 @@ function saveChanges() {
           </div>
         </div>
 
-        
+        <!-- РАНЕЕ -->
         <div v-if="earlierSessions.length > 0" class="sidebar-group">
           <p class="sidebar-group-title">РАНЕЕ</p>
 
@@ -560,7 +833,15 @@ function saveChanges() {
               {{ session.description }}
             </p>
             <div class="session-menu" @click.stop>
-              <button type="button" class="session-menu-trigger" aria-label="Действия с диалогом" :aria-expanded="openMenu === 'sidebar-' + session.id" @click="toggleMenu('sidebar-' + session.id)">⋮</button>
+              <button
+                type="button"
+                class="session-menu-trigger"
+                aria-label="Действия с диалогом"
+                :aria-expanded="openMenu === 'sidebar-' + session.id"
+                @click="toggleMenu('sidebar-' + session.id)"
+              >
+                ⋮
+              </button>
               <div v-if="openMenu === 'sidebar-' + session.id" class="session-menu-popup">
                 <button type="button" @click="requestDelete(session.id)">Удалить</button>
               </div>
@@ -569,7 +850,7 @@ function saveChanges() {
         </div>
       </div>
 
-      
+      <!-- Закреплённая нижняя часть -->
       <div class="sidebar-user">
         <div class="user-avatar">
           {{ initials }}
@@ -594,7 +875,7 @@ function saveChanges() {
         {{ sidebarOpen ? '‹' : '☰' }}
       </button>
       <div class="dialog-content">
-        
+        <!-- Приветствие -->
         <header v-if="!isStartDialog" class="dialog-welcome">
           <h2>Здравствуйте, {{ firstName }}</h2>
 
@@ -641,6 +922,9 @@ function saveChanges() {
         >
           <div class="spinner"></div>
           <p class="thinking-text">Я очень стараюсь. Подождите минутку))</p>
+          <p v-if="activeSession?.orchestratorStatus" class="thinking-text">
+            {{ activeSession.orchestratorStatus }}
+          </p>
         </div>
         <p
           v-if="
@@ -653,118 +937,284 @@ function saveChanges() {
 
         <div v-if="modelResult" class="result-content">
           <div class="result-sections-wrapper">
-            
-            <section class="result-section">
-              <h3 class="result-section-title">Переменные состояния</h3>
+            <!-- Панель: модель, построенная LLM -->
+            <section class="result-panel">
+              <button
+                type="button"
+                class="result-panel-header"
+                :aria-expanded="!modelCollapsed"
+                @click="modelCollapsed = !modelCollapsed"
+              >
+                <span class="result-panel-title">Модель (LLM)</span>
+                <span class="result-panel-meta">
+                  Переменных: {{ modelResult.Definitions.length }} · Переходов:
+                  {{ modelResult.Transitions.length }} · Свойств:
+                  {{ modelResult.Properties.length }}
+                </span>
+                <span class="result-panel-chevron" :class="{ collapsed: modelCollapsed }"></span>
+              </button>
 
-              <div class="behaviour-table">
-                <div class="behaviour-table-header">
-                  <div>Переменная</div>
-                  <div>Тип</div>
-                  <div>Допустимые значения</div>
-                </div>
+              <div v-show="!modelCollapsed" class="result-panel-body">
+                <!-- 1. Переменные состояния (Definitions) -->
+                <section class="result-section">
+                  <h3 class="result-section-title">Переменные состояния</h3>
 
-                <div
-                  v-for="def in modelResult.Definitions"
-                  :key="def.VariableName"
-                  class="behaviour-table-row"
-                >
-                  <div class="behaviour-var-name">{{ def.VariableName }}</div>
-                  <div class="behaviour-var-type">
-                    <span class="type-badge" :class="'type-' + def.VariableType.toLowerCase()">
-                      {{ def.VariableType }}
-                    </span>
-                  </div>
-                  <div class="behaviour-var-values">
-                    <template v-if="def.VariableType === 'Enum'">
-                      <span v-for="val in def.EnumValues" :key="val" class="value-badge">{{
-                        val
-                      }}</span>
-                    </template>
-                    <template v-else-if="def.VariableType === 'Integer'">
-                      <span class="value-badge">{{ def.IntegerMin }} — {{ def.IntegerMax }}</span>
-                    </template>
-                    <template v-else>
-                      <span class="value-badge">true, false</span>
-                    </template>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            
-            <section class="result-section">
-              <h3 class="result-section-title">Начальное состояние</h3>
-              <div class="initial-state-card">
-                <div
-                  v-for="init in modelResult.InitialStates"
-                  :key="init.ReferencedVariableName"
-                  class="initial-state-item"
-                >
-                  <span class="init-var-name">{{ init.ReferencedVariableName }}</span>
-                  <span class="init-eq">=</span>
-                  <span class="init-val">{{ formatValue(init.Value) }}</span>
-                </div>
-              </div>
-            </section>
-
-            
-            <section v-if="modelResult" class="result-section">
-              <h3 class="result-section-title">Проверяемые свойства</h3>
-              <div class="properties-list">
-                <div
-                  v-for="(prop, index) in modelResult?.Properties"
-                  :key="index"
-                  class="property-card"
-                >
-                  
-                  <div class="property-header">
-                    <span class="property-badge" :class="'prop-' + prop.PropertyType.toLowerCase()">
-                      {{ formatPropertyName(prop.PropertyType) }}
-                    </span>
-                  </div>
-
-                  
-                  <div class="property-guard">
-                    <code>{{ formatExpression(prop.Guard) }}</code>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            
-            <section class="result-section">
-              <h3 class="result-section-title">Переходы (События)</h3>
-
-              <div class="transitions-grid">
-                <div
-                  v-for="transition in modelResult.Transitions"
-                  :key="transition.Name"
-                  class="transition-card"
-                >
-                  <div class="transition-header">
-                    <span class="transition-name">{{ transition.Name }}</span>
-                  </div>
-
-                  <div class="transition-body">
-                    <div class="transition-row">
-                      <span class="transition-label">Условие (Guard):</span>
-                      <code class="transition-code">
-                        {{ formatExpression(transition.Guard, 'Всегда') }}
-                      </code>
+                  <div class="behaviour-table">
+                    <div class="behaviour-table-header">
+                      <div>Переменная</div>
+                      <div>Тип</div>
+                      <div>Допустимые значения</div>
                     </div>
 
-                    <div class="transition-row">
-                      <span class="transition-label">Эффекты:</span>
-                      <div class="transition-effects">
-                        <span
-                          v-for="effect in transition.Effects"
-                          :key="effect.ReferencedVariableName"
-                          class="effect-badge"
-                        >
-                          {{ effect.ReferencedVariableName }} := {{ formatValue(effect.Value) }}
+                    <div
+                      v-for="def in modelResult.Definitions"
+                      :key="def.VariableName"
+                      class="behaviour-table-row"
+                    >
+                      <div class="behaviour-var-name">{{ def.VariableName }}</div>
+                      <div class="behaviour-var-type">
+                        <span class="type-badge" :class="'type-' + def.VariableType.toLowerCase()">
+                          {{ def.VariableType }}
                         </span>
                       </div>
+                      <div class="behaviour-var-values">
+                        <template v-if="def.VariableType === 'Enum'">
+                          <span v-for="val in def.EnumValues" :key="val" class="value-badge">{{
+                            val
+                          }}</span>
+                        </template>
+                        <template v-else-if="def.VariableType === 'Integer'">
+                          <span class="value-badge"
+                            >{{ def.IntegerMin }} — {{ def.IntegerMax }}</span
+                          >
+                        </template>
+                        <template v-else>
+                          <span class="value-badge">true, false</span>
+                        </template>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- 2. Начальное состояние (InitialStates) -->
+                <section class="result-section">
+                  <h3 class="result-section-title">Начальное состояние</h3>
+                  <div class="initial-state-card">
+                    <div
+                      v-for="init in modelResult.InitialStates"
+                      :key="init.ReferencedVariableName"
+                      class="initial-state-item"
+                    >
+                      <span class="init-var-name">{{ init.ReferencedVariableName }}</span>
+                      <span class="init-eq">=</span>
+                      <span class="init-val">{{ formatValue(init.Value) }}</span>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- 3. Свойства (Properties) -->
+                <section v-if="modelResult" class="result-section">
+                  <h3 class="result-section-title">Проверяемые свойства</h3>
+                  <div class="properties-list">
+                    <div
+                      v-for="(prop, index) in modelResult?.Properties"
+                      :key="index"
+                      class="property-card"
+                    >
+                      <!-- Бейдж типа свойства -->
+                      <div class="property-header">
+                        <span
+                          class="property-badge"
+                          :class="'prop-' + prop.PropertyType.toLowerCase()"
+                        >
+                          {{ formatPropertyName(prop.PropertyType) }}
+                        </span>
+                      </div>
+
+                      <!-- Сама формула (Guard) -->
+                      <div class="property-guard">
+                        <code>{{ formatExpression(prop.Guard) }}</code>
+                      </div>
+                      <ExpressionTree
+                        v-if="prop.Guard?.Rpn?.length"
+                        :node="buildExpressionTree(prop.Guard.Rpn)"
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <!-- 3. Переходы (Transitions) -->
+                <section class="result-section">
+                  <h3 class="result-section-title">Переходы (События)</h3>
+
+                  <div class="transitions-grid">
+                    <div
+                      v-for="transition in modelResult.Transitions"
+                      :key="transition.Name"
+                      class="transition-card"
+                    >
+                      <div class="transition-header">
+                        <span class="transition-name">{{ transition.Name }}</span>
+                      </div>
+
+                      <div class="transition-body">
+                        <div class="transition-row">
+                          <span class="transition-label">Условие (Guard):</span>
+                          <code class="transition-code">
+                            {{ formatExpression(transition.Guard, 'Всегда') }}
+                          </code>
+                          <ExpressionTree
+                            v-if="transition.Guard?.Rpn?.length"
+                            :node="buildExpressionTree(transition.Guard.Rpn)"
+                          />
+                        </div>
+
+                        <div class="transition-row">
+                          <span class="transition-label">Эффекты:</span>
+                          <div class="transition-effects">
+                            <span
+                              v-for="effect in transition.Effects"
+                              :key="effect.ReferencedVariableName"
+                              class="effect-badge"
+                            >
+                              {{ effect.ReferencedVariableName }} := {{ formatValue(effect.Value) }}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <!-- Панель: результат проверки Model Checker -->
+            <section v-if="checkerResult" class="result-panel">
+              <button
+                type="button"
+                class="result-panel-header"
+                :aria-expanded="!checkerCollapsed"
+                @click="checkerCollapsed = !checkerCollapsed"
+              >
+                <span class="result-panel-title">Проверка модели (Model Checker)</span>
+                <span class="result-panel-aside">
+                  <span
+                    v-if="checkerResult.status !== 'CHECK_COMPLETED'"
+                    class="checker-badge warning"
+                  >
+                    Не завершена
+                  </span>
+                  <span v-if="checkerCounts.holds" class="checker-badge success">
+                    Выполняется: {{ checkerCounts.holds }}
+                  </span>
+                  <span v-if="checkerCounts.violated" class="checker-badge error">
+                    Нарушено: {{ checkerCounts.violated }}
+                  </span>
+                  <span v-if="checkerCounts.other" class="checker-badge warning">
+                    Не проверено: {{ checkerCounts.other }}
+                  </span>
+                  <span
+                    class="result-panel-chevron"
+                    :class="{ collapsed: checkerCollapsed }"
+                  ></span>
+                </span>
+              </button>
+
+              <div v-show="!checkerCollapsed" class="result-panel-body">
+                <div class="checker-summary">
+                  <span
+                    class="checker-badge"
+                    :class="checkerResult.status === 'CHECK_COMPLETED' ? 'success' : 'warning'"
+                  >
+                    {{
+                      checkerResult.status === 'CHECK_COMPLETED'
+                        ? 'Проверка завершена'
+                        : 'Проверка не завершена'
+                    }}
+                  </span>
+                  <span v-if="checkerResult.engine" class="checker-engine">
+                    Движок: {{ checkerResult.engine }}
+                  </span>
+                </div>
+                <p v-if="checkerResult.error" class="error-content">{{ checkerResult.error }}</p>
+
+                <div class="properties-list checker-results">
+                  <div
+                    v-for="(res, index) in checkerResult.results ?? []"
+                    :key="`${res.property_id}-${index}`"
+                    class="property-card"
+                  >
+                    <div class="property-header">
+                      <span
+                        class="property-badge"
+                        :class="'prop-' + normalizePropertyType(res.property_type)"
+                      >
+                        {{ checkerPropertyNames[res.property_type] ?? res.property_type }}
+                      </span>
+                      <span class="checker-badge" :class="propertyStatusClasses[res.status]">
+                        {{ propertyStatusTexts[res.status] ?? res.status }}
+                      </span>
+                    </div>
+
+                    <div v-if="propertyFormula(res, index)" class="property-guard">
+                      <code>{{ propertyFormula(res, index) }}</code>
+                    </div>
+                    <!-- <p class="checker-id">ID: {{ res.property_id }}</p> -->
+                    <p v-if="res.error" class="error-content">{{ res.error }}</p>
+
+                    <div
+                      v-for="item in tracesOf(res)"
+                      :key="item.kind"
+                      class="checker-trace"
+                      :class="'trace-' + item.kind"
+                    >
+                      <div class="checker-trace-title">
+                        <span>{{ item.title }}</span>
+                        <span class="trace-count">Шагов: {{ item.rows.length }}</span>
+                      </div>
+                      <p class="trace-hint">Подсвечены переменные, изменившиеся на этом шаге</p>
+
+                      <ol class="trace-timeline">
+                        <li
+                          v-for="(row, i) in item.rows"
+                          :key="row.step.number"
+                          class="trace-step"
+                          :class="{ 'is-last': i === item.rows.length - 1 }"
+                        >
+                          <span class="trace-marker">{{ row.step.number }}</span>
+                          <div class="trace-card">
+                            <div class="trace-card-head">
+                              <span v-if="row.step.transition" class="trace-transition">
+                                {{ row.step.transition }}
+                              </span>
+                              <span v-else class="trace-transition trace-initial">
+                                Начальное состояние
+                              </span>
+                              <span v-if="i === item.rows.length - 1" class="trace-flag">
+                                {{
+                                  item.kind === 'counterexample' ? 'Нарушение' : 'Цель достигнута'
+                                }}
+                              </span>
+                            </div>
+                            <div class="trace-vars">
+                              <span
+                                v-for="v in row.vars"
+                                :key="v.name"
+                                class="trace-var"
+                                :class="{ changed: v.changed }"
+                              >
+                                <span class="trace-var-name">{{ v.name }}</span>
+                                <span class="trace-var-eq">=</span>
+                                <template v-if="v.prev !== undefined">
+                                  <span class="trace-var-prev">{{ v.prev }}</span>
+                                  <span class="trace-var-arrow">→</span>
+                                </template>
+                                <span class="trace-var-value">{{ v.value }}</span>
+                              </span>
+                            </div>
+                          </div>
+                        </li>
+                      </ol>
                     </div>
                   </div>
                 </div>
@@ -777,7 +1227,7 @@ function saveChanges() {
           <h3>История сессий</h3>
           <div v-if="filteredSessions.length > 0" class="history-table">
             <div v-for="session in filteredSessions" :key="session.id" class="history-row">
-              <span class="history-name">
+              <span class="history-name" :title="session.title">
                 {{ session.title }}
               </span>
 
@@ -809,10 +1259,23 @@ function saveChanges() {
       </div>
     </main>
     <Teleport to="body">
-      <div v-if="pendingDelete" class="delete-overlay" @click.self="pendingDeleteId = null" @keydown.esc="pendingDeleteId = null">
-        <section class="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+      <div
+        v-if="pendingDelete"
+        class="delete-overlay"
+        @click.self="pendingDeleteId = null"
+        @keydown.esc="pendingDeleteId = null"
+      >
+        <section
+          class="delete-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-title"
+        >
           <h3 id="delete-title">Удалить диалог?</h3>
-          <p>Диалог «{{ pendingDelete.title }}» будет удалён из истории. Это действие нельзя отменить.</p>
+          <p>
+            Диалог «{{ pendingDelete.title }}» будет удалён из истории. Это действие нельзя
+            отменить.
+          </p>
           <div class="delete-actions">
             <button type="button" @click="pendingDeleteId = null">Отмена</button>
             <button type="button" class="delete-confirm" @click="confirmDelete">Удалить</button>
@@ -824,21 +1287,18 @@ function saveChanges() {
 </template>
 
 <style scoped>
-.sidebar-session { position: relative; padding-right: 38px; }
-.sidebar-session > .session-menu { position: absolute; top: 8px; right: 6px; }
-.history-table { max-height: min(320px, 35vh); overflow-y: auto; overscroll-behavior-y: contain; }
-.history-row { min-width: 0; }
-.history-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-menu-trigger { border: 0; background: transparent; color: inherit; font-size: 23px; line-height: 1; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; }
-.session-menu-trigger:hover, .session-menu-trigger:focus-visible { background: rgba(128,128,128,.18); }
-.session-menu-popup { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 120px; padding: 4px; background: #fff; border: 1px solid #dce0e7; border-radius: 8px; box-shadow: 0 5px 18px #0002; }
-.session-menu-popup button { width: 100%; border: 0; background: transparent; color: #b42332; padding: 9px 12px; text-align: left; cursor: pointer; border-radius: 5px; }
-.session-menu-popup button:hover { background: #fff0f0; }
-.delete-overlay { position: fixed; inset: 0; z-index: 9999; background: #10182880; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.delete-modal { width: 100%; max-width: 420px; background: #fff; color: #202735; border-radius: 16px; padding: 24px; box-shadow: 0 20px 60px #0003; font-family: inherit; }
-.delete-modal h3 { margin: 0 0 12px; font-size: 21px; }
-.delete-modal p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
-.delete-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
-.delete-actions button { padding: 10px 18px; border: 1px solid #dce0e7; border-radius: 8px; background: #fff; color: #202735; cursor: pointer; }
-.delete-actions .delete-confirm { background: #b42332; border-color: #b42332; color: #fff; }
+.history-table {
+  max-height: min(320px, 35vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.history-row {
+  min-width: 0;
+}
+.history-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>

@@ -21,9 +21,10 @@ export interface ParsedVariableState {
   Value: ValueContainer
 }
 
-export type OperatorType = 0 | 1 | 2 | 3 | 4
+export type OperatorType = 'And' | 'Or' | 'Not' | 'LeftBracket' | 'RightBracket'
 
-export type CompareOperatorType = 0 | 1 | 2 | 3 | 4 | 5
+export type CompareOperatorType =
+  'Equal' | 'NotEqual' | 'Greater' | 'Less' | 'GreaterOrEqual' | 'LessOrEqual'
 
 export interface OperatorToken {
   token_type: 'operator'
@@ -66,7 +67,7 @@ export interface ParsedBehaviourModelDto {
   Properties: ParsedProperty[]
 }
 
-export type MessageType = 0 | 1 | 2 | 3 | 4 | 5
+export type MessageType = string
 
 export interface MessageDto {
   type: 'message_dto'
@@ -74,7 +75,51 @@ export interface MessageDto {
   Message: string | null
 }
 
-export type ResponseFrame = MessageDto | ParsedBehaviourModelDto
+// --- Кадры оркестратора (контракт от бэкенда) ---
+export interface OrchestratorStatus {
+  type: 'orchestrator_status'
+  status: 'ModelCheckerWorking' | 'Finished'
+}
+
+export interface Step {
+  number: number
+  transition?: string
+  state: Record<string, string | number | boolean>
+}
+
+export interface Trace {
+  steps: Step[]
+}
+
+export interface PropertyResult {
+  property_id: string
+  property_type: 'invariant' | 'forbidden_state' | 'reachable' | 'deadlock_free'
+  status: 'PROPERTY_HOLDS' | 'PROPERTY_VIOLATED' | 'TIMEOUT' | 'ENGINE_ERROR'
+  counterexample?: Trace // последовательность состояний, приводящая к нарушению свойства
+  witness?: Trace // последовательность состояний, подтверждающая достижимость
+  error?: string
+}
+
+export interface CheckerResult {
+  status: 'CHECK_COMPLETED' | 'CHECK_INCOMPLETE'
+  engine: string
+  results?: PropertyResult[]
+  error?: string
+}
+
+export interface ModelCheckerResult {
+  type: 'model_checker_result'
+  result: CheckerResult
+}
+
+export interface OrchestratorError {
+  type: 'orchestrator_error'
+  stage: 'llm' | 'model_checker'
+  message: string
+}
+
+export type ResponseFrame =
+  MessageDto | ParsedBehaviourModelDto | OrchestratorStatus | ModelCheckerResult | OrchestratorError
 
 export function isMessageDto(frame: ResponseFrame): frame is MessageDto {
   return frame.type === 'message_dto'
@@ -82,4 +127,16 @@ export function isMessageDto(frame: ResponseFrame): frame is MessageDto {
 
 export function isParsedBehaviourModelDto(frame: ResponseFrame): frame is ParsedBehaviourModelDto {
   return frame.type === 'parsed_behaviour_model_dto'
+}
+
+export function isOrchestratorStatus(frame: ResponseFrame): frame is OrchestratorStatus {
+  return frame.type === 'orchestrator_status'
+}
+
+export function isModelCheckerResult(frame: ResponseFrame): frame is ModelCheckerResult {
+  return frame.type === 'model_checker_result'
+}
+
+export function isOrchestratorError(frame: ResponseFrame): frame is OrchestratorError {
+  return frame.type === 'orchestrator_error'
 }
