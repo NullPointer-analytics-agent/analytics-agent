@@ -1,21 +1,20 @@
-﻿using SharedClasses;
-using SharedClasses.ResponseDto;
+﻿using SharedClasses.Requests;
+using SharedClasses.Responses;
+using SharedClasses.Responses.Misc;
 using System.Net.Http.Json;
+//using System.Text.RegularExpressions;
 
-string prompt = """
-Явления:
-    Скорость машины от 0 до 90.
-    Погода на улице (ясно, облачно, дождь).
-    Светло ли на улице.
-
-Начальное состояние:
-    Машина едет со скоростью 78 км/ч в дождь ночью.
+string userPrompt = """
+Сделай модель для умного климат-контроля. Режимы работы системы: Выключен, Обогрев, Охлаждение. Целевая температура задается в строгом диапазоне от 16 до 30 градусов. Также есть датчик открытого окна (включен или выключен).
+По умолчанию система выключена, целевая температура установлена на 20, окно закрыто.
+Важное правило безопасности: если окно открыто, система физически не может находиться в режимах Обогрева или Охлаждения. Мы хотим быть уверены, что при нормальных условиях можно перевести систему в режим Обогрева. Также проверь, нет ли в системе тупиковых состояний (например, если окно открыто, у нас всё равно должна быть возможность выключить систему или закрыть окно, чтобы не зависнуть навсегда).
 """;
+
 
 
 UserRequestDto body = new()
 {
-    Prompt = prompt
+    Prompt = userPrompt
 };
 
 
@@ -45,5 +44,10 @@ while (true)
 
     ResponseDtoBase? responsePart = ResponseDtoBase.FromString(line);
 
-    Console.WriteLine(responsePart?.SerializeMultiLine() ?? "Error: response part is null");
+    if(responsePart is MessageDto chunk && chunk.MessageType == MessageType.ChunkRecieved)
+    {
+        Console.Write(chunk.Message);
+    }
+    else
+        Console.WriteLine(responsePart?.SerializeMultiLine() ?? "Error: response part is null");
 }
