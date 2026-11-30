@@ -4,32 +4,30 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"strings"
+	"os"
 
 	"modelchecker/internal/compiler"
 	"modelchecker/internal/runner"
-	"modelchecker/internal/validator"
 )
 
 type Response struct {
-	Status         string                 `json:"status"`
-	PropertyID     string                 `json:"property_id,omitempty"`
-	Engine         string                 `json:"engine"`
-	Counterexample *runner.Counterexample `json:"counterexample,omitempty"`
-	Output         string                 `json:"output,omitempty"`
-	Error          string                 `json:"error,omitempty"`
+	Status  string                  `json:"status"`
+	Engine  string                  `json:"engine"`
+	Results []runner.PropertyResult `json:"results,omitempty"`
+	Error   string                  `json:"error,omitempty"`
 }
 
 func checkHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 
-	var model validator.Model
-	if err := json.NewDecoder(r.Body).Decode(&model); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 10*1024*1024)
+	model, err := decodeModel(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{
 			Status: "MODEL_INVALID",
 			Error:  err.Error(),
@@ -38,6 +36,7 @@ func checkHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(model.Properties) == 0 {
+		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{
 			Status: "MODEL_INVALID",
 			Error:  "no properties specified",
@@ -45,18 +44,9 @@ func checkHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	property := model.Properties[0]
-
-	if property.Type != "invariant" && property.Type != "forbidden_state" {
-		json.NewEncoder(w).Encode(Response{
-			Status: "MODEL_INVALID",
-			Error:  "unsupported property type",
-		})
-		return
-	}
-
 	code, err := compiler.Compile(model)
 	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{
 			Status: "MODEL_INVALID",
 			Error:  err.Error(),
@@ -64,29 +54,39 @@ func checkHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := runner.Run(code, "/app/tools/tla2tools.jar", property.ID)
-
-	response := Response{
-		PropertyID: property.ID,
-		Engine:     "TLC",
-		Output:     result.Output,
+	jarPath := os.Getenv("TLC_JAR_PATH")
+	if jarPath == "" {
+		jarPath = "/app/tools/tla2tools.jar"
 	}
 
-	switch {
-	case result.Error != nil && result.Error.Error() == "TIMEOUT":
-		response.Status = "TIMEOUT"
+	response := Response{
+		Status:  "CHECK_COMPLETED",
+		Engine:  "TLC",
+		Results: []runner.PropertyResult{},
+	}
 
-	case strings.Contains(result.Output, "Invariant "+property.ID+" is violated"):
-		response.Status = "PROPERTY_VIOLATED"
-		response.Counterexample = runner.ParseCounterexample(result.Output)
-
-	case result.Error == nil && strings.Contains(result.Output, "Model checking completed. No error has been found."):
-		response.Status = "PROPERTY_HOLDS"
-
-	default:
-		response.Status = "ENGINE_ERROR"
-		if result.Error != nil {
-			response.Error = result.Error.Error()
+	for _, property := range model.Properties {
+		result := runner.Run(
+			code,
+			jarPath,
+			property.ID,
+			property.Type,
+		)
+		propertyResult := runner.InterpretResult(
+			result,
+			property.ID,
+			property.Type,
+		)
+		response.Results = append(response.Results, propertyResult)
+		if propertyResult.Status == "ENGINE_ERROR" ||
+			propertyResult.Status == "TIMEOUT" {
+			response.Status = "CHECK_INCOMPLETE"
+			log.Printf(
+				"TLC failure for %s: %s\n%s",
+				property.ID,
+				propertyResult.Status,
+				result.Output,
+			)
 		}
 	}
 

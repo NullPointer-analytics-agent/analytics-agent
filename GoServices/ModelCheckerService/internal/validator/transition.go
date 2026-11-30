@@ -1,8 +1,12 @@
 package validator
 
-// описывает условие
 type Expression struct {
 	Eq  []interface{} `json:"eq,omitempty"`
+	Neq []interface{} `json:"neq,omitempty"`
+	Gt  []interface{} `json:"gt,omitempty"`
+	Lt  []interface{} `json:"lt,omitempty"`
+	Gte []interface{} `json:"gte,omitempty"`
+	Lte []interface{} `json:"lte,omitempty"`
 	In  []interface{} `json:"in,omitempty"`
 	And []Expression  `json:"and,omitempty"`
 	Or  []Expression  `json:"or,omitempty"`
@@ -10,14 +14,11 @@ type Expression struct {
 	Var string        `json:"var,omitempty"`
 }
 
-// описывает действие, изменяющее состояние
 type Transition struct {
 	Name    string     `json:"name"`
 	Guard   Expression `json:"guard"`
 	Effects []Effect   `json:"effects"`
 }
-
-// описывает изменение одной переменной
 type Effect struct {
 	Set []interface{} `json:"set"`
 }

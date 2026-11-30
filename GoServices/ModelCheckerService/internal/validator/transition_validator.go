@@ -2,10 +2,13 @@ package validator
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 )
 
-var transitionNamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
+var transitionNamePattern = regexp.MustCompile(
+	`^[a-zA-Z][a-zA-Z0-9_]*$`,
+)
 
 func ValidateTransitions(model Model) error {
 	names := make(map[string]bool)
@@ -27,6 +30,17 @@ func ValidateTransitions(model Model) error {
 			)
 		}
 		names[transition.Name] = true
+
+		if !reflect.DeepEqual(transition.Guard, Expression{}) {
+			if err := ValidateExpression(
+				transition.Guard, variables,
+			); err != nil {
+				return fmt.Errorf(
+					"transition %s: %w",
+					transition.Name, err,
+				)
+			}
+		}
 		if len(transition.Effects) == 0 {
 			return fmt.Errorf(
 				"transition %s has no effects",
@@ -43,25 +57,27 @@ func ValidateTransitions(model Model) error {
 			}
 			name, ok := effect.Set[0].(string)
 			if !ok {
-				return fmt.Errorf("effect variable name must be string")
+				return fmt.Errorf(
+					"effect variable name must be string",
+				)
 			}
 			variable, exists := variables[name]
 			if !exists {
 				return fmt.Errorf(
 					"unknown variable %s in transition %s",
-					name,
-					transition.Name,
+					name, transition.Name,
 				)
 			}
 			if changed[name] {
 				return fmt.Errorf(
 					"variable %s is changed twice in transition %s",
-					name,
-					transition.Name,
+					name, transition.Name,
 				)
 			}
 			changed[name] = true
-			if err := validateVariable(variable, effect.Set[1]); err != nil {
+			if err := validateVariable(
+				variable, effect.Set[1],
+			); err != nil {
 				return err
 			}
 		}

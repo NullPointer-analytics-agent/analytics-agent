@@ -19,50 +19,50 @@ type Counterexample struct {
 func ParseCounterexample(output string) *Counterexample {
 	re := regexp.MustCompile(`^State (\d+): <([^>]+)>$`)
 	lines := strings.Split(output, "\n")
-
 	result := &Counterexample{
 		Steps: []Step{},
 	}
-
 	var current *Step
 
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 
+		if strings.HasPrefix(line, "Error: Invariant ") &&
+			strings.HasSuffix(line, "is violated by the initial state:") {
+			current = &Step{
+				Number: 0,
+				State:  make(map[string]interface{}),
+			}
+			continue
+		}
+
 		if match := re.FindStringSubmatch(line); match != nil {
 			if current != nil {
 				result.Steps = append(result.Steps, *current)
 			}
-
 			number, _ := strconv.Atoi(match[1])
-
 			current = &Step{
 				Number: number - 1,
 				State:  make(map[string]interface{}),
 			}
-
 			if number > 1 {
 				current.Transition = strings.Split(match[2], " line ")[0]
 			}
-
 			continue
 		}
 
-		if current == nil {
+		if current == nil || line == "" {
 			continue
 		}
-
-		if line == "" {
-			continue
+		if strings.HasPrefix(line, "Finished in ") {
+			break
 		}
 
 		line = strings.TrimPrefix(line, "/\\ ")
-
 		parts := strings.SplitN(line, " = ", 2)
 		if len(parts) != 2 {
 			continue
 		}
-
 		name := strings.TrimSpace(parts[0])
 		value := strings.TrimSpace(parts[1])
 
@@ -81,10 +81,8 @@ func ParseCounterexample(output string) *Counterexample {
 	if current != nil {
 		result.Steps = append(result.Steps, *current)
 	}
-
 	if len(result.Steps) == 0 {
 		return nil
 	}
-
 	return result
 }
