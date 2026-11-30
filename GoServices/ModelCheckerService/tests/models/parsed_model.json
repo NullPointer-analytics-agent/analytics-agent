@@ -19,7 +19,7 @@
             "Name": "Approve",
             "Guard": {
                 "TreeRoot": {
-                    "NodeType": "Eq",
+                    "NodeType": "Equal",
                     "LeftChild": {
                         "NodeType": "VariableReference",
                         "ReferencedVariableName": "approved"
@@ -47,7 +47,7 @@
             "PropertyType": "Invariant",
             "Guard": {
                 "TreeRoot": {
-                    "NodeType": "Eq",
+                    "NodeType": "Equal",
                     "LeftChild": {
                         "NodeType": "VariableReference",
                         "ReferencedVariableName": "approved"
@@ -65,7 +65,7 @@
             "PropertyType": "ForbiddenState",
             "Guard": {
                 "TreeRoot": {
-                    "NodeType": "Eq",
+                    "NodeType": "Equal",
                     "LeftChild": {
                         "NodeType": "VariableReference",
                         "ReferencedVariableName": "approved"
@@ -83,7 +83,7 @@
             "PropertyType": "Reachable",
             "Guard": {
                 "TreeRoot": {
-                    "NodeType": "Eq",
+                    "NodeType": "Equal",
                     "LeftChild": {
                         "NodeType": "VariableReference",
                         "ReferencedVariableName": "approved"

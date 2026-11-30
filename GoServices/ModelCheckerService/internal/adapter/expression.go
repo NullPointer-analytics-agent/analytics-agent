@@ -2,22 +2,20 @@ package adapter
 
 import (
 	"fmt"
-
 	"modelchecker/internal/dto"
 	"modelchecker/internal/validator"
 )
 
 func ConvertExpression(expr *dto.ParsedExpression) (validator.Expression, error) {
 	if expr == nil || expr.TreeRoot == nil {
-		return validator.Expression{},
-			fmt.Errorf("expression tree is missing")
+		return validator.Expression{}, fmt.Errorf("expression tree is missing")
 	}
 	return convertNode(expr.TreeRoot)
 }
+
 func convertNode(node *dto.ExpressionNode) (validator.Expression, error) {
 	if node == nil {
-		return validator.Expression{},
-			fmt.Errorf("expression node is missing")
+		return validator.Expression{}, fmt.Errorf("expression node is missing")
 	}
 	switch node.NodeType {
 	case "And", "Or":
@@ -40,7 +38,8 @@ func convertNode(node *dto.ExpressionNode) (validator.Expression, error) {
 			return validator.Expression{}, err
 		}
 		return validator.Expression{Not: &child}, nil
-	case "Eq", "Neq", "Gt", "Lt", "Gte", "Lte":
+	case "Eq", "Neq", "Gt", "Lt", "Gte", "Lte",
+		"Equal", "NotEqual", "Greater", "Less", "GreaterOrEqual", "LessOrEqual":
 		left, err := convertOperand(node.LeftChild)
 		if err != nil {
 			return validator.Expression{}, err
@@ -51,31 +50,28 @@ func convertNode(node *dto.ExpressionNode) (validator.Expression, error) {
 		}
 		operands := []interface{}{left, right}
 		switch node.NodeType {
-		case "Eq":
+		case "Eq", "Equal":
 			return validator.Expression{Eq: operands}, nil
-		case "Neq":
+		case "Neq", "NotEqual":
 			return validator.Expression{Neq: operands}, nil
-		case "Gt":
+		case "Gt", "Greater":
 			return validator.Expression{Gt: operands}, nil
-		case "Lt":
+		case "Lt", "Less":
 			return validator.Expression{Lt: operands}, nil
-		case "Gte":
+		case "Gte", "GreaterOrEqual":
 			return validator.Expression{Gte: operands}, nil
-		case "Lte":
+		case "Lte", "LessOrEqual":
 			return validator.Expression{Lte: operands}, nil
 		}
 	case "VariableReference":
 		if node.ReferencedVariableName == "" {
-			return validator.Expression{},
-				fmt.Errorf("variable name is missing")
+			return validator.Expression{}, fmt.Errorf("variable name is missing")
 		}
-		return validator.Expression{
-			Var: node.ReferencedVariableName,
-		}, nil
+		return validator.Expression{Var: node.ReferencedVariableName}, nil
 	}
-	return validator.Expression{},
-		fmt.Errorf("unsupported node type: %s", node.NodeType)
+	return validator.Expression{}, fmt.Errorf("unsupported node type: %s", node.NodeType)
 }
+
 func convertOperand(node *dto.ExpressionNode) (interface{}, error) {
 	if node == nil {
 		return nil, fmt.Errorf("operand is missing")
@@ -94,9 +90,6 @@ func convertOperand(node *dto.ExpressionNode) (interface{}, error) {
 		}
 		return convertValue(*node.Value)
 	default:
-		return nil, fmt.Errorf(
-			"unsupported operand type: %s",
-			node.NodeType,
-		)
+		return nil, fmt.Errorf("unsupported operand type: %s", node.NodeType)
 	}
 }

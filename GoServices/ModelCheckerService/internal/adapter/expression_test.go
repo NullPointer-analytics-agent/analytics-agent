@@ -106,3 +106,47 @@ func TestMissingOperand(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+func TestCSharpComparisonOperators(t *testing.T) {
+	value := 5
+	operands := []interface{}{
+		map[string]interface{}{"var": "x"},
+		float64(5),
+	}
+	tests := []struct {
+		nodeType string
+		expected validator.Expression
+	}{
+		{"Equal", validator.Expression{Eq: operands}},
+		{"NotEqual", validator.Expression{Neq: operands}},
+		{"Greater", validator.Expression{Gt: operands}},
+		{"Less", validator.Expression{Lt: operands}},
+		{"GreaterOrEqual", validator.Expression{Gte: operands}},
+		{"LessOrEqual", validator.Expression{Lte: operands}},
+	}
+	for _, test := range tests {
+		t.Run(test.nodeType, func(t *testing.T) {
+			source := &dto.ParsedExpression{
+				TreeRoot: &dto.ExpressionNode{
+					NodeType: test.nodeType,
+					LeftChild: &dto.ExpressionNode{
+						NodeType:               "VariableReference",
+						ReferencedVariableName: "x",
+					},
+					RightChild: &dto.ExpressionNode{
+						NodeType: "ConstantValue",
+						Value: &dto.ValueContainer{
+							IntValue: &value,
+						},
+					},
+				},
+			}
+			result, err := ConvertExpression(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(result, test.expected) {
+				t.Fatalf("expected %v, got %v", test.expected, result)
+			}
+		})
+	}
+}
