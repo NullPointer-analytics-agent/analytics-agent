@@ -1,3 +1,20 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+const router = useRouter()
+const authStore = useAuthStore()
+const requirements = ref(sessionStorage.getItem('analytics-agent-pending-requirements') ?? '')
+
+function checkRequirements() {
+  const value = requirements.value.trim()
+  if (!value) return
+  sessionStorage.setItem('analytics-agent-pending-requirements', value)
+  router.push({ name: authStore.isAuthenticated ? 'dialog' : 'login' })
+}
+</script>
+
 <template>
   <div class="home-page">
     <header class="header">
@@ -28,13 +45,14 @@
         </p>
       </section>
 
-      <!-- Карточка для ввода требований -->
       <section class="requirements-card">
-        <form class="requirements-form">
+        <form class="requirements-form" @submit.prevent="checkRequirements">
           <label for="requirements" class="requirements-label"> Ваши требования </label>
 
           <textarea
             id="requirements"
+            v-model="requirements"
+            required
             class="requirements-input"
             placeholder="Заявку можно согласовать, исполнить или отменить до исполнения..."
           ></textarea>
@@ -42,7 +60,7 @@
           <div class="form-bottom">
             <p class="form-hint">Чтобы сохранять диалоги, войдите в аккаунт</p>
 
-            <button type="button" class="check-button">Проверить требования</button>
+            <button type="submit" class="check-button" :disabled="!requirements.trim()">Проверить требования</button>
           </div>
         </form>
       </section>

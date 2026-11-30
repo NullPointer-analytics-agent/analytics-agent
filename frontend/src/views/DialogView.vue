@@ -67,6 +67,11 @@ const sessions = ref<Session[]>(loadSessions())
 const sidebarOpen = ref(true)
 const searchQuery = ref('')
 const requirements = ref('')
+
+if (authStore.isAuthenticated) {
+  requirements.value = sessionStorage.getItem('analytics-agent-pending-requirements') ?? ''
+  sessionStorage.removeItem('analytics-agent-pending-requirements')
+}
 const activeSessionId = ref<number | null>(null)
 const loadingSessionId = ref<number | null>(null)
 const openMenu = ref<string | null>(null)
@@ -1222,7 +1227,7 @@ function saveChanges() {
           <h3>История сессий</h3>
           <div v-if="filteredSessions.length > 0" class="history-table">
             <div v-for="session in filteredSessions" :key="session.id" class="history-row">
-              <span class="history-name">
+              <span class="history-name" :title="session.title">
                 {{ session.title }}
               </span>
 
@@ -1236,20 +1241,6 @@ function saveChanges() {
               <button type="button" class="open-session-button" @click="openSession(session)">
                 Открыть
               </button>
-              <div class="session-menu" @click.stop>
-                <button
-                  type="button"
-                  class="session-menu-trigger"
-                  aria-label="Действия с диалогом"
-                  :aria-expanded="openMenu === 'history-' + session.id"
-                  @click="toggleMenu('history-' + session.id)"
-                >
-                  ⋮
-                </button>
-                <div v-if="openMenu === 'history-' + session.id" class="session-menu-popup">
-                  <button type="button" @click="requestDelete(session.id)">Удалить</button>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -1295,4 +1286,19 @@ function saveChanges() {
   </div>
 </template>
 
-<style scoped></style>
+<style scoped>
+.history-table {
+  max-height: min(320px, 35vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.history-row {
+  min-width: 0;
+}
+.history-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>
