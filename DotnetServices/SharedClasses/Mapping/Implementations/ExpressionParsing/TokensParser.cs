@@ -10,11 +10,11 @@ internal static class TokensParser
     {
         return rawTokens[index] switch
         {
-            "(" => new Operator(OperatorType.LeftBracket),
-            ")" => new Operator(OperatorType.RightBracket),
-            "AND" => new Operator(OperatorType.And),
-            "OR" => new Operator(OperatorType.Or),
-            "NOT" => new Operator(OperatorType.Not),
+            "(" => new LogicOperator(LogicOperatorType.LeftBracket),
+            ")" => new LogicOperator(LogicOperatorType.RightBracket),
+            "AND" => new LogicOperator(LogicOperatorType.And),
+            "OR" => new LogicOperator(LogicOperatorType.Or),
+            "NOT" => new LogicOperator(LogicOperatorType.Not),
             _ => CompareTokenParser.Parse(rawTokens, definitions, valueParser, ref index)
         };
     }

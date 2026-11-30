@@ -5,5 +5,5 @@ public class ParsedExpression
     public int TokenListLength { get; set; }
     public List<Token>? Infix { get; set; }
     public List<Token>? Rpn { get; set; }
-    public ExpressionNode? TreeRoot { get; set; }
+    public ExpressionTreeNode? TreeRoot { get; set; }
 }

@@ -7,7 +7,7 @@ internal static class RpnBuilder
 {
     public static List<Token> Build(List<Token> infix)
     {
-        Stack<Operator> operatorStack = [];
+        Stack<LogicOperator> operatorStack = [];
         List<Token> output = [];
 
         int openedBrackets = 0;
@@ -18,7 +18,7 @@ internal static class RpnBuilder
             {
                 output.Add(compareOperand);
             }
-            else if(token is Operator currentOperator)
+            else if(token is LogicOperator currentOperator)
             {
                 if (currentOperator.IsLeftBracket)
                 {
@@ -34,7 +34,7 @@ internal static class RpnBuilder
 
                     while (true)
                     {
-                        Operator fromStack = operatorStack.Pop();
+                        LogicOperator fromStack = operatorStack.Pop();
 
                         if (fromStack.IsLeftBracket) break;
 
@@ -46,7 +46,7 @@ internal static class RpnBuilder
                 {
                     while (operatorStack.Count > 0 && !operatorStack.Peek().IsLeftBracket)
                     {
-                        Operator fromStack = operatorStack.Peek();
+                        LogicOperator fromStack = operatorStack.Peek();
 
                         if (
                             fromStack.Priority > currentOperator.Priority ||
