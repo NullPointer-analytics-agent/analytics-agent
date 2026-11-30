@@ -1,16 +1,4 @@
-export type SystemStatus = 'InvalidLlmName' | 'RequestStarted' | 'BehaviourModelInvalid'
-
-export interface SystemStatusDto {
-  type: 'system_status_dto'
-  Status: SystemStatus
-}
-
-export interface ChunkDto {
-  type: 'chunk_dto'
-  ChunkText: string
-}
-
-export type VariableType = 'Integer' | 'Boolean' | 'Enum'
+export type VariableType = 'Integer' | 'Enum' | 'Boolean'
 
 export interface VariableDefinition {
   VariableName: string
@@ -20,46 +8,78 @@ export interface VariableDefinition {
   EnumValues: string[] | null
 }
 
-export interface VariableAssignment {
+export type PropertyType = 'Invariant' | 'Reachable' | 'ForbiddenState' | 'DeadlockFree'
+
+export interface ValueContainer {
+  EnumValue: string | null
+  IntValue: number | null
+  BoolValue: boolean | null
+}
+
+export interface ParsedVariableState {
   ReferencedVariableName: string
-  Value: string
+  Value: ValueContainer
 }
 
-export interface Transition {
+export type OperatorType = 0 | 1 | 2 | 3 | 4
+
+export type CompareOperatorType = 0 | 1 | 2 | 3 | 4 | 5
+
+export interface OperatorToken {
+  token_type: 'operator'
+  OperatorType: OperatorType
+}
+
+export interface CompareToken {
+  token_type: 'compare_operand'
+  ReferencedVariableName: string
+  OperatorType: CompareOperatorType
+  Value: ValueContainer
+  LeftIsVariable: boolean
+}
+
+export type Token = OperatorToken | CompareToken
+
+export interface ParsedExpression {
+  TokenListLength: number
+  Infix: Token[] | null
+  Rpn: Token[] | null
+  TreeRoot: null
+}
+
+export interface ParsedTransition {
   Name: string
-  Guard: string
-  Effects: VariableAssignment[]
+  Guard: ParsedExpression | null
+  Effects: ParsedVariableState[]
 }
 
-export type PropertyType = 'Invariant' | 'ForbiddenState' | 'Reachable' | 'DeadlockFree'
-
-export interface Property {
+export interface ParsedProperty {
   PropertyType: PropertyType
-  Guard: string
+  Guard: ParsedExpression | null
 }
 
-export interface BehaviourModelDto {
-  type: 'behaviour_model'
-  IsValidPrompt: boolean
-  ReasonIfInvalid: string | null
+export interface ParsedBehaviourModelDto {
+  type: 'parsed_behaviour_model_dto'
   Definitions: VariableDefinition[]
-  InitialStates: VariableAssignment[]
-  Transitions: Transition[]
-  Properties: Property[]
+  InitialStates: ParsedVariableState[]
+  Transitions: ParsedTransition[]
+  Properties: ParsedProperty[]
 }
 
-export type ResponseFrame = SystemStatusDto | ChunkDto | BehaviourModelDto
+export type MessageType = 0 | 1 | 2 | 3 | 4 | 5
 
-export function isBehaviourModelDto(v: unknown): v is BehaviourModelDto {
-  return typeof v === 'object' && v !== null && (v as { type?: unknown }).type === 'behaviour_model'
+export interface MessageDto {
+  type: 'message_dto'
+  MessageType: MessageType
+  Message: string | null
 }
 
-export function coerceValue(
-  def: VariableDefinition | undefined,
-  raw: string,
-): string | number | boolean {
-  if (!def) return raw
-  if (def.VariableType === 'Integer') return Number(raw)
-  if (def.VariableType === 'Boolean') return raw === 'true'
-  return raw
+export type ResponseFrame = MessageDto | ParsedBehaviourModelDto
+
+export function isMessageDto(frame: ResponseFrame): frame is MessageDto {
+  return frame.type === 'message_dto'
+}
+
+export function isParsedBehaviourModelDto(frame: ResponseFrame): frame is ParsedBehaviourModelDto {
+  return frame.type === 'parsed_behaviour_model_dto'
 }
