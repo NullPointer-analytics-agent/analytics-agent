@@ -3,8 +3,8 @@
 public enum CompareOperatorType { Equal, NotEqual, Greater, Less, GreaterOrEqual, LessOrEqual }
 public class Compare : Token
 {
-    public required string ReferencedVariableName { get; set; }
+    public string ReferencedVariableName { get; set; } = string.Empty;
     public CompareOperatorType OperatorType { get; set; }
-    public required ValueContainer Value { get; set; }
+    public ValueContainer Value { get; set; } = new();
     public bool LeftIsVariable { get; set; }
 }

@@ -18,12 +18,14 @@ internal class ExpressionParser (IValueParser valueParser): IExpressionParser
         if(infix == null) return null;
         List<Token> rpn = RpnBuilder.Build(infix);
 
+        ExpressionTreeNode root = TreeBuilder.Build(rpn);
+
         return new()
         {
             TokenListLength = infix.Count,
             Infix = infix,
             Rpn = rpn,
-            TreeRoot = null
+            TreeRoot = root
         };
     }
 }
