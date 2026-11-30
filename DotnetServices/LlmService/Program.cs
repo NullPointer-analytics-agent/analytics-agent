@@ -6,14 +6,16 @@ using SharedClasses.DependencyInjection;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder();
 
-builder.Services.AddSingleton<PromptParameters>();
+
+builder.Services.AddSystemPromtsConfigs(builder.Configuration);
+
 builder.Services.AddSingleton<IPromptHandler, PromptHandler>();
 builder.Services.AddTransient<ExceptionMiddleware>();
 builder.Services.AddModelMapping();
 
-var maiApiUrl = builder.Configuration["LlmSettings:MaiApiUrl"] ?? "https://api-ai.mai.ru/v1";
-var maiApiKey = builder.Configuration["LlmSettings:MaiApiKey"] ?? "none";
-var maiModelName = builder.Configuration["LlmSettings:MaiModelName"] ?? "deepseek-v4.1-flash";
+string maiApiUrl = builder.Configuration["LlmSettings:MaiApiUrl"] ?? "https://api-ai.mai.ru/v1";
+string maiApiKey = builder.Configuration["LlmSettings:MaiApiKey"] ?? "none";
+string maiModelName = builder.Configuration["LlmSettings:MaiModelName"] ?? "deepseek-v4.1-flash";
 
 Console.WriteLine($"[DEBUG] URL={maiApiUrl}, Model={maiModelName}, KeyLen={maiApiKey.Length}");
 
@@ -42,8 +44,6 @@ builder.Services.AddCors(options =>
         policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
     });
 });
-
-builder.Services.AddSingleton<PromptParameters>();
 
 
 WebApplication app = builder.Build();
