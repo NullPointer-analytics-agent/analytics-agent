@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import type { ParsedExpression, Token } from '@/api/behaviour'
+import ExpressionTree from './ExpressionTree.vue'
 import {
   isMessageDto,
   isParsedBehaviourModelDto,
@@ -143,6 +144,70 @@ function formatToken(token: Token): string {
     : `${value} ${operator} ${variable}`
 }
 
+// Узел дерева выражения
+type ExpressionTreeNode =
+  | {
+      kind: 'operator'
+      label: string
+      children: ExpressionTreeNode[]
+    }
+  | {
+      kind: 'operand'
+      label: string
+    }
+
+function buildExpressionTree(rpn: Token[] | null): ExpressionTreeNode | null {
+  if (!rpn?.length) return null
+
+  const stack: ExpressionTreeNode[] = []
+
+  for (const token of rpn) {
+    if (token.token_type === 'operator') {
+      switch (token.OperatorType) {
+        case 'Not': {
+          if (stack.length < 1) return null
+          const child = stack.pop()!
+          stack.push({
+            kind: 'operator',
+            label: 'NOT',
+            children: [child],
+          })
+          break
+        }
+
+        case 'And':
+        case 'Or': {
+          if (stack.length < 2) return null
+          const right = stack.pop()!
+          const left = stack.pop()!
+          stack.push({
+            kind: 'operator',
+            label: token.OperatorType.toUpperCase(),
+            children: [left, right],
+          })
+          break
+        }
+
+        case 'LeftBracket':
+        case 'RightBracket':
+          return null
+
+        default:
+          return null
+      }
+    } else {
+      stack.push({
+        kind: 'operand',
+        label: formatToken(token),
+      })
+    }
+  }
+  if (stack.length !== 1) return null
+  const [root] = stack
+  if (!root) return null
+  return root
+}
+
 function formatExpression(
   expression: ParsedExpression | null,
   fallback = 'Нет дополнительных условий',
@@ -201,8 +266,9 @@ async function askLLM(sessionId: number | null) {
         default: {
           receivedError = true
 
-          const message = frame.Message || 'Ошибка при обработке запроса'
-
+          const message =
+            frame.MessageType + ': ' + (frame.Message || 'Ошибка при обработке запроса')
+          console.log('LLM Error:', message, frame.MessageType)
           currentSession.status = 'error'
           currentSession.statusText = message
           currentSession.model = null
@@ -678,6 +744,10 @@ function saveChanges() {
                   <div class="property-guard">
                     <code>{{ formatExpression(prop.Guard) }}</code>
                   </div>
+                  <ExpressionTree
+                    v-if="prop.Guard?.Rpn?.length"
+                    :node="buildExpressionTree(prop.Guard.Rpn)"
+                  />
                 </div>
               </div>
             </section>
@@ -702,6 +772,10 @@ function saveChanges() {
                       <code class="transition-code">
                         {{ formatExpression(transition.Guard, 'Всегда') }}
                       </code>
+                      <ExpressionTree
+                        v-if="transition.Guard?.Rpn?.length"
+                        :node="buildExpressionTree(transition.Guard.Rpn)"
+                      />
                     </div>
 
                     <div class="transition-row">
