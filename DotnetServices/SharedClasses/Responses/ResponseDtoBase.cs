@@ -5,7 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
-
+using SharedClasses;
 namespace SharedClasses.Responses;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
@@ -14,37 +14,21 @@ namespace SharedClasses.Responses;
 [JsonDerivedType(typeof(ParsedBehaviourModelDto), "parsed_behaviour_model_dto")]
 public abstract class ResponseDtoBase
 {
-    protected static readonly JsonSerializerOptions MultiLine = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.Cyrillic, UnicodeRanges.BasicLatin),
-        Converters = { new JsonStringEnumConverter() },
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
 
-    protected static readonly JsonSerializerOptions OneLine = new()
-    {
-        WriteIndented = false,
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.Cyrillic, UnicodeRanges.BasicLatin),
-        Converters = { new JsonStringEnumConverter() },
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
+    //public string SerializeOneLine()
+    //{
+    //    return serizlizatio;
+    //}
+
+    //public string SerializeMultiLine()
+    //{
+    //    return JsonSerializer.Serialize(this, MultiLine);
+    //}
 
 
-    public string SerializeOneLine()
-    {
-        return JsonSerializer.Serialize(this, OneLine);
-    }
-
-    public string SerializeMultiLine()
-    {
-        return JsonSerializer.Serialize(this, MultiLine);
-    }
-
-
-    public static ResponseDtoBase? FromString(string input)
-    {
-        return JsonSerializer.Deserialize<ResponseDtoBase>(input, OneLine);
-    }
+    //public static ResponseDtoBase? FromString(string input)
+    //{
+    //    return JsonSerializer.Deserialize<ResponseDtoBase>(input, OneLine);
+    //}
 
 }

@@ -1,8 +1,8 @@
 ﻿using SharedClasses.Requests;
 using SharedClasses.Responses;
 using SharedClasses.Responses.Misc;
+using SharedClasses;
 using System.Net.Http.Json;
-//using System.Text.RegularExpressions;
 
 string userPrompt = """
 Сделай модель для умного климат-контроля. Режимы работы системы: Выключен, Обогрев, Охлаждение. Целевая температура задается в строгом диапазоне от 16 до 30 градусов. Также есть датчик открытого окна (включен или выключен).
@@ -42,12 +42,19 @@ while (true)
     if (line == null) break;
 
 
-    ResponseDtoBase? responsePart = ResponseDtoBase.FromString(line);
+    ResponseDtoBase? responsePart = Serializer.Deserialize<ResponseDtoBase>(line);
 
     if(responsePart is MessageDto chunk && chunk.MessageType == MessageType.ChunkRecieved)
     {
         Console.Write(chunk.Message);
     }
     else
-        Console.WriteLine(responsePart?.SerializeMultiLine() ?? "Error: response part is null");
+    {
+        if(responsePart == null)
+        {
+            Console.WriteLine("response part is null");
+            continue;
+        }
+        Console.WriteLine(Serializer.SerializeManyLines(responsePart));
+    }
 }

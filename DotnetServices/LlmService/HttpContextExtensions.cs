@@ -1,4 +1,5 @@
-﻿using SharedClasses.Responses;
+﻿using SharedClasses;
+using SharedClasses.Responses;
 
 namespace LlmService;
 
@@ -8,6 +9,6 @@ public static class HttpContextExtensions
     {
         if (dto == null) return;
         token.ThrowIfCancellationRequested();
-        await context.Response.WriteAsync($"{dto.SerializeOneLine()}\n", token);
+        await context.Response.WriteAsync($"{Serializer.SerializeOneLine(dto)}\n", token);
     }
 }
