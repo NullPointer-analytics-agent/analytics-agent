@@ -1,11 +1,16 @@
-using Microsoft.SemanticKernel;
 using LlmService;
 using LlmService.Exceptions;
+using Microsoft.SemanticKernel;
 using SharedClasses.DependencyInjection;
+using System.Text.Json.Serialization;
 
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder();
 
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
 
 builder.Services.AddSystemPromtsConfigs(builder.Configuration);
 
