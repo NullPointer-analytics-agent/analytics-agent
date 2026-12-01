@@ -1,54 +1,144 @@
-﻿using Microsoft.SemanticKernel;
+﻿using Azure;
+using LlmService.Exceptions;
+using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
+using SharedClasses;
+using SharedClasses.Abstractions;
+using SharedClasses.Exceptions;
+using SharedClasses.Requests;
 using SharedClasses.Responses;
+using SharedClasses.Responses.BehaviourModel.Parsed;
+using SharedClasses.Responses.BehaviourModel.Raw;
+using SharedClasses.Responses.Misc;
 using System.Runtime.CompilerServices;
 using System.Text;
-using LlmService.Exceptions;
-using SharedClasses.Responses.BehaviourModel.Raw;
-using SharedClasses.Responses.BehaviourModel.Parsed;
-using SharedClasses.Abstractions;
-using SharedClasses.Responses.Misc;
-using SharedClasses.Exceptions;
 
 namespace LlmService;
 
 
 public interface IPromptHandler
 {
-    IAsyncEnumerable<ResponseDtoBase> GenerateAnswerAsync(
+    IAsyncEnumerable<ResponseDtoBase> GenerageModelAsync(
         string userPrompt,
-        PromptParameters promptParameters,
-        CancellationToken connectionToken = default
+        CancellationToken cancellationToken
+    );
+
+    IAsyncEnumerable<ResponseDtoBase> ExplainAsync(
+        ExplanationRequestDto request,
+        CancellationToken cancellationToken
     );
 }
 
-public class PromptHandler (IChatCompletionService completionService, IBehaviourModelMapper behaviourModelMapper): IPromptHandler 
+public class PromptHandler (
+    IChatCompletionService completionService,
+    IBehaviourModelMapper behaviourModelMapper,
+    ISystemPromptsConfigsManager configsManager
+): IPromptHandler
 {
     private readonly IChatCompletionService _completionService = completionService;
     private readonly IBehaviourModelMapper _behaviourModelMapper = behaviourModelMapper;
+    private readonly ISystemPromptsConfigsManager _configsManager = configsManager;
 
-    public async IAsyncEnumerable<ResponseDtoBase> GenerateAnswerAsync(
-        string userPrompt,
-        PromptParameters promptParameters,
-        [EnumeratorCancellation] CancellationToken connectionToken = default
+
+    public IAsyncEnumerable<ResponseDtoBase> ExplainAsync(
+        ExplanationRequestDto request,
+        CancellationToken cancellationToken
     )
-    { 
+    {
+        SystemPromptConfig config = _configsManager.GetByName("Explain");
+
+        OpenAIPromptExecutionSettings executionSettings = new()
+        {
+            Temperature = config.Temperature
+        };
 
         ChatHistory history = [];
-        promptParameters.AddSystemPromptsToHistory(history);
+
+        history.AddSystemMessage(config.PromptText);
+        history.AddUserMessage(request.UserPrompt);
+        history.AddAssistantMessage(Serializer.SerializeManyLines(request.BehaviourModel));
+        history.AddAssistantMessage(request.ModelCheckerResult);
+
+        history.AddUserMessage(Serializer.SerializeManyLines(request));
+
+        return GenerateAndParseAnswerAsync<ExplanationResponseDto>(
+            history,
+            executionSettings,
+            cancellationToken
+        );
+    }
+
+
+    public async IAsyncEnumerable<ResponseDtoBase> GenerageModelAsync(
+        string userPrompt,
+        [EnumeratorCancellation] CancellationToken cancellationToken
+    )
+    {
+        SystemPromptConfig config = _configsManager.GetByName("GenerateBehaviourModel");
+
+
+        OpenAIPromptExecutionSettings executionSettings = new()
+        {
+            Temperature = config.Temperature
+        };
+
+        ChatHistory history = [];
+        history.AddSystemMessage(config.PromptText);
         history.AddUserMessage(userPrompt);
 
+        await foreach (ResponseDtoBase part in GenerateAndParseAnswerAsync<BehaviourModelDto>(history, executionSettings, cancellationToken))
+        {
+            if(part is BehaviourModelDto behaviourModel)
+            {
+                if (!behaviourModel.IsValidPrompt)
+                {
+                    throw new PromptInvalidException(behaviourModel.ReasonIfInvalid ?? "Unknown reason");
+                }
+                ParsedBehaviourModelDto parsedModel = _behaviourModelMapper.Map(behaviourModel);
+                yield return parsedModel;
+            }
+            else
+            {
+                yield return part;
+            }
+        }
+    }
+
+    private async IAsyncEnumerable<ResponseDtoBase> GenerateAndParseAnswerAsync<T>(
+        ChatHistory chatHistory,
+        OpenAIPromptExecutionSettings executionSettings,
+        [EnumeratorCancellation] CancellationToken connectionToken
+    ) where T: ResponseDtoBase
+    {
+        executionSettings.ResponseFormat = typeof(T);
+        StringBuilder jsonBuilder = new();
+
+        await foreach(MessageDto message in GenerateAnswerAsync(chatHistory, executionSettings, connectionToken))
+        {
+            jsonBuilder.Append(message.Message);
+            yield return message;
+        }
+
+        T? parsedResponse = Serializer.Deserialize<T>(jsonBuilder.ToString());
+        yield return parsedResponse ?? throw new ModelInvalidException("Cannot deserizlize LLM answer");
+    }
+
+    private async IAsyncEnumerable<MessageDto> GenerateAnswerAsync(
+        ChatHistory chatHistory,
+        OpenAIPromptExecutionSettings executionSettings,
+        [EnumeratorCancellation] CancellationToken connectionToken = default
+    )
+    {
         await using IAsyncEnumerator<StreamingChatMessageContent> resultEnumerator = _completionService.GetStreamingChatMessageContentsAsync(
-            chatHistory: history,
-            executionSettings: promptParameters.PromptExecutionSettings,
+            chatHistory: chatHistory,
+            executionSettings: executionSettings,
             cancellationToken: connectionToken
         ).GetAsyncEnumerator(connectionToken);
 
-        StringBuilder jsonBuilder = new();
 
         while (true)
         {
-
             try
             {
                 if (!await resultEnumerator.MoveNextAsync()) break;
@@ -59,25 +149,8 @@ public class PromptHandler (IChatCompletionService completionService, IBehaviour
             }
 
             string chunkText = resultEnumerator.Current.ToString();
-            jsonBuilder.Append(chunkText);
 
             yield return new MessageDto(MessageType.ChunkRecieved, chunkText);
         }
-
-        BehaviourModelDto? behaviourModel = BehaviourModelDto.FromString(jsonBuilder.ToString());
-
-        if (behaviourModel == null)
-        {
-            throw new ModelInvalidException("Cannot deserizlize LLM answer");
-        }
-
-        if (!behaviourModel.IsValidPrompt)
-        {
-            throw new PromptInvalidException(behaviourModel.ReasonIfInvalid ?? "Unknown reason");
-        }
-
-        ParsedBehaviourModelDto parsedModel = _behaviourModelMapper.Map(behaviourModel);
-
-        yield return parsedModel;
     }
 }
