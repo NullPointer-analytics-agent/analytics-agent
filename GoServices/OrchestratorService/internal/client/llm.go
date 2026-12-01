@@ -49,7 +49,7 @@ func (c *LLMClient) Explain(ctx context.Context, prompt string, model json.RawMe
 		BehaviourModel:     model,
 		ModelCheckerResult: string(result),
 	}
-	return c.stream(ctx, "/api/explanation/", request, "explanation_response_dto", onFrame)
+	return c.stream(ctx, "/api/chat/explain", request, "explanation_response_dto", onFrame)
 }
 
 func (c *LLMClient) stream(ctx context.Context, path string, request interface{}, finalType string, onFrame func(json.RawMessage) error) (json.RawMessage, error) {

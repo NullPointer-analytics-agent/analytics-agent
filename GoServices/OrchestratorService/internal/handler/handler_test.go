@@ -15,7 +15,7 @@ func TestAnalyzeWithExplanation(t *testing.T) {
 		case "/api/chat/":
 			w.Write([]byte(`{"type":"message_dto","MessageType":"RequestStarted"}` + "\n"))
 			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[]}` + "\n"))
-		case "/api/explanation/":
+		case "/api/chat/explain":
 			var request client.ExplanationRequest
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				t.Error(err)
@@ -73,7 +73,7 @@ func TestExplanationError(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/chat/":
 			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[]}` + "\n"))
-		case "/api/explanation/":
+		case "/api/chat/explain":
 			w.WriteHeader(http.StatusInternalServerError)
 		default:
 			w.WriteHeader(http.StatusNotFound)
