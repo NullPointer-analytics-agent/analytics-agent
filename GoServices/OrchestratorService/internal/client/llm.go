@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 )
@@ -68,7 +69,8 @@ func (c *LLMClient) stream(ctx context.Context, path string, request interface{}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("LLM HTTP error: %d", resp.StatusCode)
+		errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		return nil, fmt.Errorf("LLM HTTP error %d: %s", resp.StatusCode, string(errorBody))
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
