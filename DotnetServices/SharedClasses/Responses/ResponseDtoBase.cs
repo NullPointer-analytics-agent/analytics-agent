@@ -12,6 +12,7 @@ namespace SharedClasses.Responses;
 [JsonDerivedType(typeof(BehaviourModelDto), "behaviour_model_dto")]
 [JsonDerivedType(typeof(MessageDto), "message_dto")]
 [JsonDerivedType(typeof(ParsedBehaviourModelDto), "parsed_behaviour_model_dto")]
+[JsonDerivedType(typeof(ExplanationResponseDto), "explanation_response_dto")]
 public abstract class ResponseDtoBase
 {
 
