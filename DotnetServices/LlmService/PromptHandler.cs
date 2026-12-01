@@ -6,6 +6,7 @@ using Microsoft.SemanticKernel.Connectors.OpenAI;
 using SharedClasses;
 using SharedClasses.Abstractions;
 using SharedClasses.Exceptions;
+using SharedClasses.Requests;
 using SharedClasses.Responses;
 using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
@@ -22,6 +23,11 @@ public interface IPromptHandler
         string userPrompt,
         CancellationToken cancellationToken
     );
+
+    IAsyncEnumerable<ResponseDtoBase> ExplainAsync(
+        ExplanationRequestDto request,
+        CancellationToken cancellationToken
+    );
 }
 
 public class PromptHandler (
@@ -32,10 +38,36 @@ public class PromptHandler (
 {
     private readonly IChatCompletionService _completionService = completionService;
     private readonly IBehaviourModelMapper _behaviourModelMapper = behaviourModelMapper;
-
     private readonly ISystemPromptsConfigsManager _configsManager = configsManager;
 
 
+    public IAsyncEnumerable<ResponseDtoBase> ExplainAsync(
+        ExplanationRequestDto request,
+        CancellationToken cancellationToken
+    )
+    {
+        SystemPromptConfig config = _configsManager.GetByName("Explain");
+
+        OpenAIPromptExecutionSettings executionSettings = new()
+        {
+            Temperature = config.Temperature
+        };
+
+        ChatHistory history = [];
+
+        history.AddSystemMessage(config.PromptText);
+        history.AddUserMessage(request.UserPrompt);
+        history.AddAssistantMessage(Serializer.SerializeManyLines(request.BehaviourModel));
+        history.AddAssistantMessage(request.ModelCheckerResult);
+
+        history.AddUserMessage(Serializer.SerializeManyLines(request));
+
+        return GenerateAndParseAnswerAsync<ExplanationResponseDto>(
+            history,
+            executionSettings,
+            cancellationToken
+        );
+    }
 
 
     public async IAsyncEnumerable<ResponseDtoBase> GenerageModelAsync(
@@ -51,7 +83,11 @@ public class PromptHandler (
             Temperature = config.Temperature
         };
 
-        await foreach(ResponseDtoBase part in GenerateAndParseAnswerAsync<BehaviourModelDto>(userPrompt, config.PromptText, executionSettings, cancellationToken))
+        ChatHistory history = [];
+        history.AddSystemMessage(config.PromptText);
+        history.AddUserMessage(userPrompt);
+
+        await foreach (ResponseDtoBase part in GenerateAndParseAnswerAsync<BehaviourModelDto>(history, executionSettings, cancellationToken))
         {
             if(part is BehaviourModelDto behaviourModel)
             {
@@ -70,8 +106,7 @@ public class PromptHandler (
     }
 
     private async IAsyncEnumerable<ResponseDtoBase> GenerateAndParseAnswerAsync<T>(
-        string userPrompt,
-        string systemPrompt,
+        ChatHistory chatHistory,
         OpenAIPromptExecutionSettings executionSettings,
         [EnumeratorCancellation] CancellationToken connectionToken
     ) where T: ResponseDtoBase
@@ -79,7 +114,7 @@ public class PromptHandler (
         executionSettings.ResponseFormat = typeof(T);
         StringBuilder jsonBuilder = new();
 
-        await foreach(MessageDto message in GenerateAnswerAsync(userPrompt, systemPrompt, executionSettings, connectionToken))
+        await foreach(MessageDto message in GenerateAnswerAsync(chatHistory, executionSettings, connectionToken))
         {
             jsonBuilder.Append(message.Message);
             yield return message;
@@ -90,18 +125,13 @@ public class PromptHandler (
     }
 
     private async IAsyncEnumerable<MessageDto> GenerateAnswerAsync(
-        string userPrompt,
-        string systemPrompt,
+        ChatHistory chatHistory,
         OpenAIPromptExecutionSettings executionSettings,
         [EnumeratorCancellation] CancellationToken connectionToken = default
     )
     {
-        ChatHistory history = [];
-        history.AddSystemMessage(systemPrompt);
-        history.AddUserMessage(userPrompt);
-
         await using IAsyncEnumerator<StreamingChatMessageContent> resultEnumerator = _completionService.GetStreamingChatMessageContentsAsync(
-            chatHistory: history,
+            chatHistory: chatHistory,
             executionSettings: executionSettings,
             cancellationToken: connectionToken
         ).GetAsyncEnumerator(connectionToken);

@@ -11,6 +11,7 @@ public static class ChatEndpoints
     {
         RouteGroupBuilder group = app.MapGroup("api/chat");
         group.MapPost("/", GenerateModelAsync);
+        group.MapPost("/explain", ExplainAsync);
         return app;
     }
 
@@ -38,4 +39,28 @@ public static class ChatEndpoints
             await context.SendDtoAsync(part, connectionToken);
         }
     }
+
+
+    private static async Task ExplainAsync(
+        HttpContext context,
+        Kernel kernel,
+        IPromptHandler handler,
+        ExplanationRequestDto request,
+        CancellationToken connectionToken
+    )
+    {
+        context.Response.ContentType = "text/x-ndjson; charset=utf-8";
+
+        IAsyncEnumerable<ResponseDtoBase> response = handler.ExplainAsync(
+            request,
+            connectionToken
+        );
+
+        await context.SendDtoAsync(new MessageDto(MessageType.RequestStarted), connectionToken);
+        await foreach (ResponseDtoBase part in response)
+        {
+            await context.SendDtoAsync(part, connectionToken);
+        }
+    }
+
 }
