@@ -78,7 +78,7 @@ export interface MessageDto {
 // --- Кадры оркестратора (контракт от бэкенда) ---
 export interface OrchestratorStatus {
   type: 'orchestrator_status'
-  status: 'ModelCheckerWorking' | 'Finished'
+  status: 'ModelCheckerWorking' | 'LLMWritingExplanation' | 'Finished'
 }
 
 export interface Step {
@@ -114,12 +114,24 @@ export interface ModelCheckerResult {
 
 export interface OrchestratorError {
   type: 'orchestrator_error'
-  stage: 'llm' | 'model_checker'
+  stage: 'llm' | 'model_checker' | 'explanation'
   message: string
 }
 
+// Итоговое объяснение результатов проверки (контракт с C# согласовывается, см. handleFrame)
+export interface ExplanationResponseDto {
+  type: 'explanation_response_dto'
+  Review: string
+  Hints: string[]
+}
+
 export type ResponseFrame =
-  MessageDto | ParsedBehaviourModelDto | OrchestratorStatus | ModelCheckerResult | OrchestratorError
+  | MessageDto
+  | ParsedBehaviourModelDto
+  | OrchestratorStatus
+  | ModelCheckerResult
+  | OrchestratorError
+  | ExplanationResponseDto
 
 export function isMessageDto(frame: ResponseFrame): frame is MessageDto {
   return frame.type === 'message_dto'
@@ -139,4 +151,8 @@ export function isModelCheckerResult(frame: ResponseFrame): frame is ModelChecke
 
 export function isOrchestratorError(frame: ResponseFrame): frame is OrchestratorError {
   return frame.type === 'orchestrator_error'
+}
+
+export function isExplanationResponse(frame: ResponseFrame): frame is ExplanationResponseDto {
+  return frame.type === 'explanation_response_dto'
 }
