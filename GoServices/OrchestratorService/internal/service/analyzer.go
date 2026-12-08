@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 )
 
 type FrameSender func(interface{}) error
@@ -112,40 +111,14 @@ func (a *Analyzer) Analyze(
 	}); err != nil {
 		return nil, err
 	}
-	var checkResult VerificationResult
-	if err := json.Unmarshal(
-		verification,
-		&checkResult,
-	); err != nil {
+	hasViolation, err := checkVerification(verification)
+	if err != nil {
 		return nil, &AnalysisError{
 			Stage: "model_checker",
 			Err:   err,
 		}
 	}
-	if checkResult.Status != "CHECK_COMPLETED" {
-		return nil, &AnalysisError{
-			Stage: "model_checker",
-			Err: fmt.Errorf(
-				"verification incomplete: %s",
-				checkResult.Status,
-			),
-		}
-	}
-	for _, property := range checkResult.Results {
-		switch property.Status {
-		case "PROPERTY_VIOLATED":
-			result.HasViolation = true
-		case "PROPERTY_HOLDS":
-		default:
-			return nil, &AnalysisError{
-				Stage: "model_checker",
-				Err: fmt.Errorf(
-					"unexpected property status: %s",
-					property.Status,
-				),
-			}
-		}
-	}
+	result.HasViolation = hasViolation
 	if err := sendStatus(send, "LLMWritingExplanation"); err != nil {
 		return nil, err
 	}

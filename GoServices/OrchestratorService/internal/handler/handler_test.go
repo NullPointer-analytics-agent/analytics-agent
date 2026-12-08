@@ -40,7 +40,7 @@ func TestAnalyzeWithExplanation(t *testing.T) {
 	defer llm.Close()
 
 	checker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"CHECK_COMPLETED","engine":"TLC","results":[]}`))
+		w.Write([]byte(`{"status":"CHECK_COMPLETED","engine":"TLC","results":[{"property_id":"Property1","property_type":"invariant","status":"PROPERTY_HOLDS"}]}`))
 	}))
 	defer checker.Close()
 
@@ -82,7 +82,7 @@ func TestExplanationError(t *testing.T) {
 	defer llm.Close()
 
 	checker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"CHECK_COMPLETED","engine":"TLC","results":[]}`))
+		w.Write([]byte(`{"status":"CHECK_COMPLETED","engine":"TLC","results":[{"property_id":"Property1","property_type":"invariant","status":"PROPERTY_HOLDS"}]}`))
 	}))
 	defer checker.Close()
 
