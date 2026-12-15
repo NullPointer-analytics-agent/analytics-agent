@@ -10,6 +10,7 @@ import {
   isOrchestratorStatus,
   isModelCheckerResult,
   isOrchestratorError,
+  isExplanationResponse,
   type CheckerResult,
   type PropertyResult,
   type Trace,
@@ -39,6 +40,8 @@ interface Session {
   model: ParsedBehaviourModelDto | null
   orchestratorStatus?: string
   checkerResult?: CheckerResult
+  explanation?: { review: string; hints: string[] }
+  explanationError?: string
 }
 
 const storageKey = computed(() => `analytics-agent-sessions-${authStore.user?.id ?? 'guest'}`)
@@ -112,10 +115,13 @@ const modelResult = ref<ParsedBehaviourModelDto | null>(null)
 
 const activeSession = computed(() => sessions.value.find((s) => s.id === activeSessionId.value))
 const checkerResult = computed(() => activeSession.value?.checkerResult ?? null)
+const explanation = computed(() => activeSession.value?.explanation ?? null)
+const explanationError = computed(() => activeSession.value?.explanationError ?? '')
 
 // Свёрнуты ли панели результатов
 const modelCollapsed = ref(false)
 const checkerCollapsed = ref(false)
+const explanationCollapsed = ref(false)
 
 // Сводка по свойствам — показывается в заголовке панели, даже когда она свёрнута
 const checkerCounts = computed(() => {
@@ -291,6 +297,7 @@ function formatPropertyName(type: PropertyType): string {
 // --- Оркестратор и Model Checker ---
 const orchestratorStatusTexts: Record<string, string> = {
   ModelCheckerWorking: 'Модель проверяется в Model Checker…',
+  LLMWritingExplanation: 'LLM формулирует объяснение результатов…',
   Finished: '',
 }
 
@@ -301,6 +308,7 @@ function orchestratorStatusText(status: string): string {
 const stageNames: Record<string, string> = {
   llm: 'Ошибка LLM',
   model_checker: 'Ошибка Model Checker',
+  explanation: 'Ошибка объяснения',
 }
 
 const checkerPropertyNames: Record<string, string> = {
@@ -417,8 +425,11 @@ async function askLLM(sessionId: number | null) {
   currentSession.model = null
   currentSession.orchestratorStatus = ''
   currentSession.checkerResult = undefined
+  currentSession.explanation = undefined
+  currentSession.explanationError = undefined
   modelCollapsed.value = false
   checkerCollapsed.value = false
+  explanationCollapsed.value = false
 
   let receivedModel = false
   let receivedError = false
@@ -435,11 +446,29 @@ async function askLLM(sessionId: number | null) {
       return
     }
 
+    if (isExplanationResponse(frame)) {
+      // Приводим к своему формату в одном месте: если контракт с C# изменится, правим только здесь
+      currentSession.explanation = {
+        review: frame.Review ?? '',
+        hints: Array.isArray(frame.Hints) ? frame.Hints : [],
+      }
+      currentSession.explanationError = undefined
+      return
+    }
+
     if (isOrchestratorError(frame)) {
-      receivedError = true
       const message = `${stageNames[frame.stage] ?? 'Ошибка оркестратора'}: ${
         frame.message || 'Ошибка при обработке запроса'
       }`
+
+      // Ошибка объяснения — модель и результат Model Checker остаются как есть
+      if (frame.stage === 'explanation') {
+        currentSession.explanationError = message
+        currentSession.orchestratorStatus = ''
+        return
+      }
+
+      receivedError = true
       currentSession.status = 'error'
       currentSession.statusText = message
       currentSession.orchestratorStatus = ''
@@ -469,6 +498,14 @@ async function askLLM(sessionId: number | null) {
           const message =
             frame.MessageType + ': ' + (frame.Message || 'Ошибка при обработке запроса')
           console.log('LLM Error:', message, frame.MessageType)
+
+          // Модель уже получена, значит ошибка пришла на этапе объяснения — ничего не стираем
+          if (receivedModel) {
+            receivedError = false
+            currentSession.explanationError = message
+            return
+          }
+
           currentSession.status = 'error'
           currentSession.statusText = message
           currentSession.model = null
@@ -688,6 +725,7 @@ function handleStartDialog() {
 function openSession(session: Session) {
   modelCollapsed.value = false
   checkerCollapsed.value = false
+  explanationCollapsed.value = false
   activeSessionId.value = session.id
   requirements.value = session.requirements
   modelResult.value = session.model
@@ -1217,6 +1255,47 @@ function saveChanges() {
                       </ol>
                     </div>
                   </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Панель: объяснение результатов от LLM -->
+            <section v-if="explanation || explanationError" class="result-panel">
+              <button
+                type="button"
+                class="result-panel-header"
+                :aria-expanded="!explanationCollapsed"
+                @click="explanationCollapsed = !explanationCollapsed"
+              >
+                <span class="result-panel-title">Объяснение результатов (LLM)</span>
+                <span class="result-panel-aside">
+                  <span v-if="explanation?.hints.length" class="checker-badge success">
+                    Рекомендаций: {{ explanation.hints.length }}
+                  </span>
+                  <span v-if="explanationError" class="checker-badge error">Ошибка</span>
+                  <span
+                    class="result-panel-chevron"
+                    :class="{ collapsed: explanationCollapsed }"
+                  ></span>
+                </span>
+              </button>
+
+              <div v-show="!explanationCollapsed" class="result-panel-body">
+                <p v-if="explanationError" class="error-content">{{ explanationError }}</p>
+
+                <div v-if="explanation?.review" class="explanation-card">
+                  <h4 class="explanation-heading">Что показала проверка</h4>
+                  <p class="explanation-review">{{ explanation.review }}</p>
+                </div>
+
+                <div v-if="explanation?.hints.length" class="explanation-card">
+                  <h4 class="explanation-heading">Рекомендации</h4>
+                  <ol class="explanation-hints">
+                    <li v-for="(hint, i) in explanation.hints" :key="i">
+                      <span class="hint-number">{{ i + 1 }}</span>
+                      <span class="hint-text">{{ hint }}</span>
+                    </li>
+                  </ol>
                 </div>
               </div>
             </section>

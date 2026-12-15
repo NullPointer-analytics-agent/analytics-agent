@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"orchestrator/internal/client"
 	"strings"
@@ -79,6 +80,33 @@ func (h *Handler) Analyze(w http.ResponseWriter, r *http.Request) {
 		"type":   "model_checker_result",
 		"result": result,
 	}); err != nil {
+		return
+	}
+
+	var checkResult struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(result, &checkResult); err != nil {
+		sendError(send, "model_checker", err)
+		return
+	}
+	if checkResult.Status != "CHECK_COMPLETED" {
+		sendError(send, "model_checker", fmt.Errorf("verification incomplete: %s", checkResult.Status))
+		return
+	}
+
+	if err := send(map[string]string{
+		"type":   "orchestrator_status",
+		"status": "LLMWritingExplanation",
+	}); err != nil {
+		return
+	}
+
+	_, err = h.LLM.Explain(r.Context(), request.Prompt, model, result, func(frame json.RawMessage) error {
+		return send(frame)
+	})
+	if err != nil {
+		sendError(send, "explanation", err)
 		return
 	}
 
