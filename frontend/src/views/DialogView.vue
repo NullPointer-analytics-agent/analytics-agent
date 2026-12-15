@@ -2,8 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { API_BASE_URL } from '@/api'
-import type { ParsedExpression, Token } from '@/api/behaviour'
-import ExpressionTree from './ExpressionTree.vue'
 import {
   isMessageDto,
   isParsedBehaviourModelDto,
@@ -11,15 +9,7 @@ import {
   isModelCheckerResult,
   isOrchestratorError,
   isExplanationResponse,
-  type CheckerResult,
-  type PropertyResult,
-  type Trace,
-  type Step,
-  type ParsedBehaviourModelDto,
   type ResponseFrame,
-  type ValueContainer,
-  type VariableType,
-  type PropertyType,
 } from '@/api/behaviour'
 import { useRouter } from 'vue-router'
 import '@/assets/dialog.css'
@@ -27,22 +17,8 @@ import '@/assets/dialog.css'
 const authStore = useAuthStore()
 const router = useRouter()
 
-interface Session {
-  id: number
-  title: string
-  description: string
-  date: string
-  createdAt: string
-  requirements: string
-  status: 'error' | 'success' | 'warning'
-  isLoading: boolean
-  statusText: string
-  model: ParsedBehaviourModelDto | null
-  orchestratorStatus?: string
-  checkerResult?: CheckerResult
-  explanation?: { review: string; hints: string[] }
-  explanationError?: string
-}
+import type { Session, AnalysisTurn } from '@/components/chat/types'
+import AnalysisDetails from '@/components/chat/AnalysisDetails.vue'
 
 const storageKey = computed(() => `analytics-agent-sessions-${authStore.user?.id ?? 'guest'}`)
 function loadSessions(): Session[] {
@@ -99,7 +75,6 @@ function confirmDelete() {
   sessions.value = sessions.value.filter((s) => s.id !== id)
   if (activeSessionId.value === id) {
     newDialog()
-    isLoading.value = false
   }
   pendingDeleteId.value = null
 }
@@ -107,32 +82,9 @@ function confirmDelete() {
 const abortControllers = new Map<number | null, AbortController>()
 
 const isStartDialog = ref(false)
-const isLoading = ref(false)
-const isEditing = ref(true)
-const errorLLM = ref<string | null>(null)
 
-const modelResult = ref<ParsedBehaviourModelDto | null>(null)
 
 const activeSession = computed(() => sessions.value.find((s) => s.id === activeSessionId.value))
-const checkerResult = computed(() => activeSession.value?.checkerResult ?? null)
-const explanation = computed(() => activeSession.value?.explanation ?? null)
-const explanationError = computed(() => activeSession.value?.explanationError ?? '')
-
-// Свёрнуты ли панели результатов
-const modelCollapsed = ref(false)
-const checkerCollapsed = ref(false)
-const explanationCollapsed = ref(false)
-
-// Сводка по свойствам — показывается в заголовке панели, даже когда она свёрнута
-const checkerCounts = computed(() => {
-  const results = checkerResult.value?.results ?? []
-  return {
-    holds: results.filter((r) => r.status === 'PROPERTY_HOLDS').length,
-    violated: results.filter((r) => r.status === 'PROPERTY_VIOLATED').length,
-    other: results.filter((r) => r.status === 'TIMEOUT' || r.status === 'ENGINE_ERROR').length,
-  }
-})
-
 const userName = computed(() => authStore.user?.name || 'Имя Фамилия')
 
 const userEmail = computed(() => authStore.user?.email || 'name@mail.ru')
@@ -172,128 +124,6 @@ const earlierSessions = computed(() =>
   filteredSessions.value.filter((s) => groupFor(s) === 'earlier'),
 )
 
-function formatValue(value: ValueContainer): string {
-  if (value?.IntValue != null) return String(value.IntValue)
-  if (value?.BoolValue != null) return String(value.BoolValue)
-  if (value?.EnumValue != null) return value.EnumValue
-  return 'Не задано'
-}
-
-function formatToken(token: Token): string {
-  if (token.token_type === 'operator') {
-    const operators: Record<string, string> = {
-      And: 'AND',
-      Or: 'OR',
-      Not: 'NOT',
-      LeftBracket: '(',
-      RightBracket: ')',
-    }
-
-    return operators[token.OperatorType] ?? '?'
-  }
-
-  const operators: Record<string, string> = {
-    Equal: '==',
-    NotEqual: '!=',
-    Greater: '>',
-    Less: '<',
-    GreaterOrEqual: '>=',
-    LessOrEqual: '<=',
-  }
-
-  const variable = token.ReferencedVariableName
-  const value = formatValue(token.Value)
-  const operator = operators[token.OperatorType] ?? '?'
-
-  return token.LeftIsVariable
-    ? `${variable} ${operator} ${value}`
-    : `${value} ${operator} ${variable}`
-}
-
-// Узел дерева выражения
-type ExpressionTreeNode =
-  | {
-      kind: 'operator'
-      label: string
-      children: ExpressionTreeNode[]
-    }
-  | {
-      kind: 'operand'
-      label: string
-    }
-
-function buildExpressionTree(rpn: Token[] | null): ExpressionTreeNode | null {
-  if (!rpn?.length) return null
-
-  const stack: ExpressionTreeNode[] = []
-
-  for (const token of rpn) {
-    if (token.token_type === 'operator') {
-      switch (token.OperatorType) {
-        case 'Not': {
-          if (stack.length < 1) return null
-          const child = stack.pop()!
-          stack.push({
-            kind: 'operator',
-            label: 'NOT',
-            children: [child],
-          })
-          break
-        }
-
-        case 'And':
-        case 'Or': {
-          if (stack.length < 2) return null
-          const right = stack.pop()!
-          const left = stack.pop()!
-          stack.push({
-            kind: 'operator',
-            label: token.OperatorType.toUpperCase(),
-            children: [left, right],
-          })
-          break
-        }
-
-        case 'LeftBracket':
-        case 'RightBracket':
-          return null
-
-        default:
-          return null
-      }
-    } else {
-      stack.push({
-        kind: 'operand',
-        label: formatToken(token),
-      })
-    }
-  }
-  if (stack.length !== 1) return null
-  const [root] = stack
-  if (!root) return null
-  return root
-}
-
-function formatExpression(
-  expression: ParsedExpression | null,
-  fallback = 'Нет дополнительных условий',
-): string {
-  if (!expression || !expression.Infix?.length) return fallback
-
-  return (expression.Infix ?? []).map(formatToken).join(' ')
-}
-
-function formatPropertyName(type: PropertyType): string {
-  const names: Record<PropertyType, string> = {
-    Invariant: 'Инвариант',
-    Reachable: 'Достижимость',
-    ForbiddenState: 'Запрещённое состояние',
-    DeadlockFree: 'Отсутствие тупиков',
-  }
-
-  return names[type] ?? 'Неизвестное свойство'
-}
-
 // --- Оркестратор и Model Checker ---
 const orchestratorStatusTexts: Record<string, string> = {
   ModelCheckerWorking: 'Модель проверяется в Model Checker…',
@@ -311,99 +141,7 @@ const stageNames: Record<string, string> = {
   explanation: 'Ошибка объяснения',
 }
 
-const checkerPropertyNames: Record<string, string> = {
-  invariant: 'Инвариант',
-  reachable: 'Достижимость',
-  forbidden_state: 'Запрещённое состояние',
-  deadlock_free: 'Отсутствие тупиков',
-}
-
-const propertyStatusTexts: Record<string, string> = {
-  PROPERTY_HOLDS: 'Выполняется',
-  PROPERTY_VIOLATED: 'Нарушено',
-  TIMEOUT: 'Таймаут',
-  ENGINE_ERROR: 'Ошибка движка',
-}
-
-const propertyStatusClasses: Record<string, string> = {
-  PROPERTY_HOLDS: 'success',
-  PROPERTY_VIOLATED: 'error',
-  TIMEOUT: 'warning',
-  ENGINE_ERROR: 'error',
-}
-
-function normalizePropertyType(type: string): string {
-  return type.replace(/_/g, '').toLowerCase()
-}
-
-// Формула свойства из модели. В результате проверки нет формулы, только property_id,
-// поэтому сопоставляем по порядку и типу; если не совпало — формулу не показываем.
-function propertyFormula(result: PropertyResult, index: number): string | null {
-  const property = modelResult.value?.Properties?.[index]
-  if (!property?.Guard?.Infix?.length) return null
-  if (
-    normalizePropertyType(property.PropertyType) !== normalizePropertyType(result.property_type)
-  ) {
-    return null
-  }
-  return formatExpression(property.Guard)
-}
-
-interface TraceVar {
-  name: string
-  value: string
-  prev?: string // значение на предыдущем шаге, если переменная изменилась
-  changed: boolean
-}
-
-interface TraceRow {
-  step: Step
-  vars: TraceVar[]
-}
-
-type TraceKind = 'counterexample' | 'witness'
-
-// Для каждого шага помечаем переменные, изменившиеся по сравнению с предыдущим шагом
-function traceRows(trace: Trace): TraceRow[] {
-  let previous: Step['state'] | null = null
-  return trace.steps.map((step) => {
-    const before = previous
-    const vars = Object.entries(step.state).map(([name, value]) => {
-      const changed = before !== null && before[name] !== value
-      return {
-        name,
-        value: String(value),
-        prev: changed && before !== null && name in before ? String(before[name]) : undefined,
-        changed,
-      }
-    })
-    previous = step.state
-    return { step, vars }
-  })
-}
-
-function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; rows: TraceRow[] }[] {
-  const traces: { kind: TraceKind; title: string; rows: TraceRow[] }[] = []
-  if (result.counterexample) {
-    traces.push({
-      kind: 'counterexample',
-      title: 'Контрпример',
-      rows: traceRows(result.counterexample),
-    })
-  }
-  if (result.witness) {
-    traces.push({
-      kind: 'witness',
-      title: 'Свидетельство достижимости',
-      rows: traceRows(result.witness),
-    })
-  }
-  return traces
-}
-
 async function askLLM(sessionId: number | null) {
-  if (!requirements.value.trim()) return
-
   const session = sessions.value.find((s) => s.id === sessionId)
   if (!session) return
   const currentSession = session
@@ -415,21 +153,16 @@ async function askLLM(sessionId: number | null) {
   const controller = new AbortController()
   abortControllers.set(sessionId, controller)
 
+  currentSession.status = 'warning'
+  currentSession.statusText = 'Проверяется'
   currentSession.isLoading = true
   loadingSessionId.value = sessionId
-  isLoading.value = true
   isStartDialog.value = true
-  isEditing.value = false
-  errorLLM.value = null
-  modelResult.value = null
   currentSession.model = null
   currentSession.orchestratorStatus = ''
   currentSession.checkerResult = undefined
   currentSession.explanation = undefined
   currentSession.explanationError = undefined
-  modelCollapsed.value = false
-  checkerCollapsed.value = false
-  explanationCollapsed.value = false
 
   let receivedModel = false
   let receivedError = false
@@ -473,14 +206,6 @@ async function askLLM(sessionId: number | null) {
       currentSession.statusText = message
       currentSession.orchestratorStatus = ''
       if (!receivedModel) currentSession.model = null // уже полученную модель не стираем
-
-      if (activeSessionId.value === sessionId) {
-        errorLLM.value = message
-        if (!receivedModel) {
-          modelResult.value = null
-          isEditing.value = true
-        }
-      }
       return
     }
 
@@ -509,12 +234,6 @@ async function askLLM(sessionId: number | null) {
           currentSession.status = 'error'
           currentSession.statusText = message
           currentSession.model = null
-
-          if (activeSessionId.value === sessionId) {
-            modelResult.value = null
-            errorLLM.value = message
-            isEditing.value = true
-          }
         }
       }
 
@@ -527,11 +246,6 @@ async function askLLM(sessionId: number | null) {
       currentSession.model = frame
       currentSession.status = 'success'
       currentSession.statusText = 'Успешно'
-
-      if (activeSessionId.value === sessionId) {
-        modelResult.value = frame
-        errorLLM.value = null
-      }
     }
   }
 
@@ -544,7 +258,7 @@ async function askLLM(sessionId: number | null) {
         Accept: 'application/x-ndjson',
         Authorization: `Bearer ${authStore.token}`,
       },
-      body: JSON.stringify({ Prompt: requirements.value }),
+      body: JSON.stringify({ Prompt: currentSession.requirements }),
       signal: controller.signal,
     })
 
@@ -608,13 +322,7 @@ async function askLLM(sessionId: number | null) {
 
       currentSession.status = 'error'
       currentSession.statusText = error.message
-      currentSession.model = null
-
-      if (activeSessionId.value === sessionId) {
-        modelResult.value = null
-        errorLLM.value = error.message
-        isEditing.value = true
-      }
+      if (!receivedModel) currentSession.model = null
     }
   } finally {
     if (abortControllers.get(sessionId) === controller) {
@@ -623,35 +331,10 @@ async function askLLM(sessionId: number | null) {
       currentSession.orchestratorStatus = ''
     }
 
-    if (activeSessionId.value === sessionId) {
-      isLoading.value = false
-    }
-
     if (loadingSessionId.value === sessionId) {
       loadingSessionId.value = null
     }
   }
-}
-
-function edit() {
-  const currentSessionId = activeSessionId.value
-  if (currentSessionId !== null && abortControllers.has(currentSessionId)) {
-    // Обрываем запрос именно для этой сессии
-    abortControllers.get(currentSessionId)?.abort()
-    abortControllers.delete(currentSessionId)
-  }
-
-  const session = sessions.value.find((s) => s.id === currentSessionId)
-  if (session) {
-    session.status = 'warning'
-    session.statusText = ''
-    session.isLoading = false
-    session.orchestratorStatus = ''
-  }
-
-  isLoading.value = false
-  isEditing.value = true
-  errorLLM.value = null
 }
 
 function handleLogout() {
@@ -681,9 +364,6 @@ watch(storageKey, () => {
 function newDialog() {
   activeSessionId.value = null
   requirements.value = ''
-  modelResult.value = null
-  errorLLM.value = null
-  isEditing.value = true
   isStartDialog.value = false
 }
 
@@ -696,7 +376,7 @@ function startDialog(): number | null {
     title: value.length > 45 ? `${value.slice(0, 45)}…` : value,
     description: value.length > 85 ? `${value.slice(0, 85)}…` : value,
     requirements: value,
-    date: now.toLocaleString('ru-RU', {/* ... */}),
+    date: now.toLocaleString('ru-RU'),
     createdAt: now.toISOString(),
     status: 'warning',
     statusText: 'Черновик',
@@ -709,40 +389,37 @@ function startDialog(): number | null {
 }
 
 function handleStartDialog() {
+  if (!requirements.value.trim() || activeSession.value?.isLoading) return
   let sessionId = activeSessionId.value
-
-  if (sessionId === null) {
-    sessionId = startDialog()
-  } else {
-    saveChanges()
-  }
-
+  if (sessionId === null) sessionId = startDialog()
+  else saveChanges()
   if (sessionId !== null) {
-    askLLM(sessionId)
+    requirements.value = ''
+    void askLLM(sessionId)
   }
 }
 
 function openSession(session: Session) {
-  modelCollapsed.value = false
-  checkerCollapsed.value = false
-  explanationCollapsed.value = false
   activeSessionId.value = session.id
-  requirements.value = session.requirements
-  modelResult.value = session.model
-  if (session.status !== 'success') errorLLM.value = session.statusText
-  else errorLLM.value = null
+  requirements.value = ''
   isStartDialog.value = true
-  isEditing.value = false
-  modelResult.value = session.model
 }
 
 function saveChanges() {
   const session = sessions.value.find((s) => s.id === activeSessionId.value)
   if (!session || !requirements.value.trim()) return
   const value = requirements.value.trim()
+  const previous: AnalysisTurn = {
+    requirements: session.requirements,
+    status: session.status,
+    statusText: session.statusText,
+    model: session.model,
+    checkerResult: session.checkerResult,
+    explanation: session.explanation,
+    explanationError: session.explanationError,
+  }
+  ;(session.previous ??= []).push(previous)
   session.requirements = value
-  session.title = value.length > 45 ? `${value.slice(0, 45)}…` : value
-  session.description = value.length > 85 ? `${value.slice(0, 85)}…` : value
 }
 </script>
 
@@ -920,387 +597,20 @@ function saveChanges() {
           <p>Начните новый диалог или вернитесь к прошлой сессии.</p>
         </header>
 
-        <section class="new-dialog-card" :class="{ 'card-transparent': !isEditing }">
-          <label v-if="isEditing" for="dialog-requirements">
-            Новый диалог: опишите требования
-          </label>
-
-          <textarea
-            v-if="isEditing"
-            id="dialog-requirements"
-            v-model="requirements"
-            placeholder="Опишите правила системы обычным текстом..."
-          ></textarea>
-
-          <div v-else class="prompt-readonly-text">
-            {{ requirements }}
-            <div>
-              <p @click="edit()" class="edit">
-                Редактировать
-                <span class="edit-icon"></span>
-              </p>
-            </div>
+        <div v-if="activeSession" class="chat-thread">
+          <article v-for="(turn, index) in [...(activeSession.previous ?? []), activeSession]" :key="`${activeSession.id}-${index}`" class="chat-turn">
+            <div class="chat-user-message"><strong>Вы</strong><p>{{ turn.requirements }}</p><button type="button" class="chat-copy" @click="requirements = turn.requirements">Использовать для исправления</button></div>
+            <AnalysisDetails :turn="turn" />
+          </article>
+          <div v-if="activeSession.isLoading" class="thinking-spinner">
+            <div class="spinner"></div><p class="thinking-text">{{ activeSession.orchestratorStatus || 'Проверяем требования…' }}</p>
           </div>
-
-          <div class="new-dialog-actions">
-            <button
-              type="button"
-              @click="handleStartDialog"
-              class="start-dialog-button"
-              :disabled="!requirements.trim()"
-              v-if="isEditing"
-            >
-              {{ activeSessionId === null ? 'Начать диалог' : 'Сохранить изменения' }}
-            </button>
-          </div>
+        </div>
+        <section class="new-dialog-card" :class="{ 'chat-composer': activeSession }">
+          <label for="dialog-requirements">{{ activeSession ? 'Исправленные требования' : 'Новый диалог: опишите требования' }}</label>
+          <textarea id="dialog-requirements" v-model="requirements" placeholder="Опишите правила системы обычным текстом..." @keydown.ctrl.enter.prevent="handleStartDialog"></textarea>
+          <div class="new-dialog-actions"><button type="button" class="start-dialog-button" :disabled="!requirements.trim() || activeSession?.isLoading" @click="handleStartDialog">{{ activeSession ? 'Отправить на проверку' : 'Начать диалог' }}</button></div>
         </section>
-        <div
-          v-if="sessions.find((s) => s.id === activeSessionId)?.isLoading"
-          class="thinking-spinner"
-        >
-          <div class="spinner"></div>
-          <p class="thinking-text">Я очень стараюсь. Подождите минутку))</p>
-          <p v-if="activeSession?.orchestratorStatus" class="thinking-text">
-            {{ activeSession.orchestratorStatus }}
-          </p>
-        </div>
-        <p
-          v-if="
-            activeSessionId && sessions.find((s) => s.id === activeSessionId)?.status === 'error'
-          "
-          class="error-content"
-        >
-          {{ errorLLM }}
-        </p>
-
-        <div v-if="modelResult" class="result-content">
-          <div class="result-sections-wrapper">
-            <!-- Панель: модель, построенная LLM -->
-            <section class="result-panel">
-              <button
-                type="button"
-                class="result-panel-header"
-                :aria-expanded="!modelCollapsed"
-                @click="modelCollapsed = !modelCollapsed"
-              >
-                <span class="result-panel-title">Модель (LLM)</span>
-                <span class="result-panel-meta">
-                  Переменных: {{ modelResult.Definitions.length }} · Переходов:
-                  {{ modelResult.Transitions.length }} · Свойств:
-                  {{ modelResult.Properties.length }}
-                </span>
-                <span class="result-panel-chevron" :class="{ collapsed: modelCollapsed }"></span>
-              </button>
-
-              <div v-show="!modelCollapsed" class="result-panel-body">
-                <!-- 1. Переменные состояния (Definitions) -->
-                <section class="result-section">
-                  <h3 class="result-section-title">Переменные состояния</h3>
-
-                  <div class="behaviour-table">
-                    <div class="behaviour-table-header">
-                      <div>Переменная</div>
-                      <div>Тип</div>
-                      <div>Допустимые значения</div>
-                    </div>
-
-                    <div
-                      v-for="def in modelResult.Definitions"
-                      :key="def.VariableName"
-                      class="behaviour-table-row"
-                    >
-                      <div class="behaviour-var-name">{{ def.VariableName }}</div>
-                      <div class="behaviour-var-type">
-                        <span class="type-badge" :class="'type-' + def.VariableType.toLowerCase()">
-                          {{ def.VariableType }}
-                        </span>
-                      </div>
-                      <div class="behaviour-var-values">
-                        <template v-if="def.VariableType === 'Enum'">
-                          <span v-for="val in def.EnumValues" :key="val" class="value-badge">{{
-                            val
-                          }}</span>
-                        </template>
-                        <template v-else-if="def.VariableType === 'Integer'">
-                          <span class="value-badge"
-                            >{{ def.IntegerMin }} — {{ def.IntegerMax }}</span
-                          >
-                        </template>
-                        <template v-else>
-                          <span class="value-badge">true, false</span>
-                        </template>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                <!-- 2. Начальное состояние (InitialStates) -->
-                <section class="result-section">
-                  <h3 class="result-section-title">Начальное состояние</h3>
-                  <div class="initial-state-card">
-                    <div
-                      v-for="init in modelResult.InitialStates"
-                      :key="init.ReferencedVariableName"
-                      class="initial-state-item"
-                    >
-                      <span class="init-var-name">{{ init.ReferencedVariableName }}</span>
-                      <span class="init-eq">=</span>
-                      <span class="init-val">{{ formatValue(init.Value) }}</span>
-                    </div>
-                  </div>
-                </section>
-
-                <!-- 3. Свойства (Properties) -->
-                <section v-if="modelResult" class="result-section">
-                  <h3 class="result-section-title">Проверяемые свойства</h3>
-                  <div class="properties-list">
-                    <div
-                      v-for="(prop, index) in modelResult?.Properties"
-                      :key="index"
-                      class="property-card"
-                    >
-                      <!-- Бейдж типа свойства -->
-                      <div class="property-header">
-                        <span
-                          class="property-badge"
-                          :class="'prop-' + prop.PropertyType.toLowerCase()"
-                        >
-                          {{ formatPropertyName(prop.PropertyType) }}
-                        </span>
-                      </div>
-
-                      <!-- Сама формула (Guard) -->
-                      <div class="property-guard">
-                        <code>{{ formatExpression(prop.Guard) }}</code>
-                      </div>
-                      <ExpressionTree
-                        v-if="prop.Guard?.Rpn?.length"
-                        :node="buildExpressionTree(prop.Guard.Rpn)"
-                      />
-                    </div>
-                  </div>
-                </section>
-
-                <!-- 3. Переходы (Transitions) -->
-                <section class="result-section">
-                  <h3 class="result-section-title">Переходы (События)</h3>
-
-                  <div class="transitions-grid">
-                    <div
-                      v-for="transition in modelResult.Transitions"
-                      :key="transition.Name"
-                      class="transition-card"
-                    >
-                      <div class="transition-header">
-                        <span class="transition-name">{{ transition.Name }}</span>
-                      </div>
-
-                      <div class="transition-body">
-                        <div class="transition-row">
-                          <span class="transition-label">Условие (Guard):</span>
-                          <code class="transition-code">
-                            {{ formatExpression(transition.Guard, 'Всегда') }}
-                          </code>
-                          <ExpressionTree
-                            v-if="transition.Guard?.Rpn?.length"
-                            :node="buildExpressionTree(transition.Guard.Rpn)"
-                          />
-                        </div>
-
-                        <div class="transition-row">
-                          <span class="transition-label">Эффекты:</span>
-                          <div class="transition-effects">
-                            <span
-                              v-for="effect in transition.Effects"
-                              :key="effect.ReferencedVariableName"
-                              class="effect-badge"
-                            >
-                              {{ effect.ReferencedVariableName }} := {{ formatValue(effect.Value) }}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              </div>
-            </section>
-
-            <!-- Панель: результат проверки Model Checker -->
-            <section v-if="checkerResult" class="result-panel">
-              <button
-                type="button"
-                class="result-panel-header"
-                :aria-expanded="!checkerCollapsed"
-                @click="checkerCollapsed = !checkerCollapsed"
-              >
-                <span class="result-panel-title">Проверка модели (Model Checker)</span>
-                <span class="result-panel-aside">
-                  <span
-                    v-if="checkerResult.status !== 'CHECK_COMPLETED'"
-                    class="checker-badge warning"
-                  >
-                    Не завершена
-                  </span>
-                  <span v-if="checkerCounts.holds" class="checker-badge success">
-                    Выполняется: {{ checkerCounts.holds }}
-                  </span>
-                  <span v-if="checkerCounts.violated" class="checker-badge error">
-                    Нарушено: {{ checkerCounts.violated }}
-                  </span>
-                  <span v-if="checkerCounts.other" class="checker-badge warning">
-                    Не проверено: {{ checkerCounts.other }}
-                  </span>
-                  <span
-                    class="result-panel-chevron"
-                    :class="{ collapsed: checkerCollapsed }"
-                  ></span>
-                </span>
-              </button>
-
-              <div v-show="!checkerCollapsed" class="result-panel-body">
-                <div class="checker-summary">
-                  <span
-                    class="checker-badge"
-                    :class="checkerResult.status === 'CHECK_COMPLETED' ? 'success' : 'warning'"
-                  >
-                    {{
-                      checkerResult.status === 'CHECK_COMPLETED'
-                        ? 'Проверка завершена'
-                        : 'Проверка не завершена'
-                    }}
-                  </span>
-                  <span v-if="checkerResult.engine" class="checker-engine">
-                    Движок: {{ checkerResult.engine }}
-                  </span>
-                </div>
-                <p v-if="checkerResult.error" class="error-content">{{ checkerResult.error }}</p>
-
-                <div class="properties-list checker-results">
-                  <div
-                    v-for="(res, index) in checkerResult.results ?? []"
-                    :key="`${res.property_id}-${index}`"
-                    class="property-card"
-                  >
-                    <div class="property-header">
-                      <span
-                        class="property-badge"
-                        :class="'prop-' + normalizePropertyType(res.property_type)"
-                      >
-                        {{ checkerPropertyNames[res.property_type] ?? res.property_type }}
-                      </span>
-                      <span class="checker-badge" :class="propertyStatusClasses[res.status]">
-                        {{ propertyStatusTexts[res.status] ?? res.status }}
-                      </span>
-                    </div>
-
-                    <div v-if="propertyFormula(res, index)" class="property-guard">
-                      <code>{{ propertyFormula(res, index) }}</code>
-                    </div>
-                    <!-- <p class="checker-id">ID: {{ res.property_id }}</p> -->
-                    <p v-if="res.error" class="error-content">{{ res.error }}</p>
-
-                    <div
-                      v-for="item in tracesOf(res)"
-                      :key="item.kind"
-                      class="checker-trace"
-                      :class="'trace-' + item.kind"
-                    >
-                      <div class="checker-trace-title">
-                        <span>{{ item.title }}</span>
-                        <span class="trace-count">Шагов: {{ item.rows.length }}</span>
-                      </div>
-                      <p class="trace-hint">Подсвечены переменные, изменившиеся на этом шаге</p>
-
-                      <ol class="trace-timeline">
-                        <li
-                          v-for="(row, i) in item.rows"
-                          :key="row.step.number"
-                          class="trace-step"
-                          :class="{ 'is-last': i === item.rows.length - 1 }"
-                        >
-                          <span class="trace-marker">{{ row.step.number }}</span>
-                          <div class="trace-card">
-                            <div class="trace-card-head">
-                              <span v-if="row.step.transition" class="trace-transition">
-                                {{ row.step.transition }}
-                              </span>
-                              <span v-else class="trace-transition trace-initial">
-                                Начальное состояние
-                              </span>
-                              <span v-if="i === item.rows.length - 1" class="trace-flag">
-                                {{
-                                  item.kind === 'counterexample' ? 'Нарушение' : 'Цель достигнута'
-                                }}
-                              </span>
-                            </div>
-                            <div class="trace-vars">
-                              <span
-                                v-for="v in row.vars"
-                                :key="v.name"
-                                class="trace-var"
-                                :class="{ changed: v.changed }"
-                              >
-                                <span class="trace-var-name">{{ v.name }}</span>
-                                <span class="trace-var-eq">=</span>
-                                <template v-if="v.prev !== undefined">
-                                  <span class="trace-var-prev">{{ v.prev }}</span>
-                                  <span class="trace-var-arrow">→</span>
-                                </template>
-                                <span class="trace-var-value">{{ v.value }}</span>
-                              </span>
-                            </div>
-                          </div>
-                        </li>
-                      </ol>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <!-- Панель: объяснение результатов от LLM -->
-            <section v-if="explanation || explanationError" class="result-panel">
-              <button
-                type="button"
-                class="result-panel-header"
-                :aria-expanded="!explanationCollapsed"
-                @click="explanationCollapsed = !explanationCollapsed"
-              >
-                <span class="result-panel-title">Объяснение результатов (LLM)</span>
-                <span class="result-panel-aside">
-                  <span v-if="explanation?.hints.length" class="checker-badge success">
-                    Рекомендаций: {{ explanation.hints.length }}
-                  </span>
-                  <span v-if="explanationError" class="checker-badge error">Ошибка</span>
-                  <span
-                    class="result-panel-chevron"
-                    :class="{ collapsed: explanationCollapsed }"
-                  ></span>
-                </span>
-              </button>
-
-              <div v-show="!explanationCollapsed" class="result-panel-body">
-                <p v-if="explanationError" class="error-content">{{ explanationError }}</p>
-
-                <div v-if="explanation?.review" class="explanation-card">
-                  <h4 class="explanation-heading">Что показала проверка</h4>
-                  <p class="explanation-review">{{ explanation.review }}</p>
-                </div>
-
-                <div v-if="explanation?.hints.length" class="explanation-card">
-                  <h4 class="explanation-heading">Рекомендации</h4>
-                  <ol class="explanation-hints">
-                    <li v-for="(hint, i) in explanation.hints" :key="i">
-                      <span class="hint-number">{{ i + 1 }}</span>
-                      <span class="hint-text">{{ hint }}</span>
-                    </li>
-                  </ol>
-                </div>
-              </div>
-            </section>
-          </div>
-        </div>
 
         <section v-if="!isStartDialog" class="session-history">
           <h3>История сессий</h3>
