@@ -23,6 +23,7 @@ public static class Serializer
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+
     public static T? Deserialize<T>(string input) where T: class
     {
         return JsonSerializer.Deserialize<T>(input, OneLine);
@@ -30,11 +31,11 @@ public static class Serializer
 
     public static string SerializeOneLine<T>(T input) where T: class
     {
-        return JsonSerializer.Serialize<T>(input, OneLine);
+        return JsonSerializer.Serialize(input, OneLine);
     }
 
     public static string SerializeManyLines<T>(T input) where T : class
     {
-        return JsonSerializer.Serialize<T>(input, MultiLine);
+        return JsonSerializer.Serialize(input, MultiLine);
     }
 }

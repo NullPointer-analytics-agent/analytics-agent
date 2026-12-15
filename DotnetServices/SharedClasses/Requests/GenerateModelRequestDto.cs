@@ -1,6 +1,6 @@
 ﻿namespace SharedClasses.Requests;
 
-public class UserRequestDto
+public class GenerateModelRequestDto
 {
     public string Prompt { get; set; } = string.Empty;
 }
