@@ -13,23 +13,5 @@ namespace SharedClasses.Responses;
 [JsonDerivedType(typeof(MessageDto), "message_dto")]
 [JsonDerivedType(typeof(ParsedBehaviourModelDto), "parsed_behaviour_model_dto")]
 [JsonDerivedType(typeof(ExplanationResponseDto), "explanation_response_dto")]
-public abstract class ResponseDtoBase
-{
-
-    //public string SerializeOneLine()
-    //{
-    //    return serizlizatio;
-    //}
-
-    //public string SerializeMultiLine()
-    //{
-    //    return JsonSerializer.Serialize(this, MultiLine);
-    //}
-
-
-    //public static ResponseDtoBase? FromString(string input)
-    //{
-    //    return JsonSerializer.Deserialize<ResponseDtoBase>(input, OneLine);
-    //}
-
-}
+[JsonDerivedType(typeof(FixedPromptResponseDto), "fixed_prompt_dto")]
+public abstract class ResponseDtoBase;

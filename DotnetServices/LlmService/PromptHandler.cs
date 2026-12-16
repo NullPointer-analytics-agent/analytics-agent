@@ -15,8 +15,6 @@ using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace LlmService;
-
-
 public interface IPromptHandler
 {
     IAsyncEnumerable<ResponseDtoBase> GenerageModelAsync(
@@ -26,6 +24,11 @@ public interface IPromptHandler
 
     IAsyncEnumerable<ResponseDtoBase> ExplainAsync(
         ExplanationRequestDto request,
+        CancellationToken cancellationToken
+    );
+
+    IAsyncEnumerable<ResponseDtoBase> FixUserPromptAsync(
+        FixUserPrpmptRequest request,
         CancellationToken cancellationToken
     );
 }
@@ -68,6 +71,38 @@ public class PromptHandler (
             cancellationToken
         );
     }
+    
+
+    public IAsyncEnumerable<ResponseDtoBase> FixUserPromptAsync(
+        FixUserPrpmptRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        SystemPromptConfig config = _configsManager.GetByName("Fix");
+
+        OpenAIPromptExecutionSettings executionSettings = new()
+        {
+            Temperature = config.Temperature
+        };
+
+        ChatHistory history = [];
+
+        history.AddSystemMessage(config.PromptText);
+        history.AddUserMessage(request.UserPrompt);
+        history.AddAssistantMessage(request.Review);
+
+        foreach(string hint in request.Hints)
+        {
+            history.AddAssistantMessage(hint);
+        }
+
+        return GenerateAndParseAnswerAsync<FixedPromptResponseDto>(
+            history,
+            executionSettings,
+            cancellationToken
+        );
+    }
+
 
 
     public async IAsyncEnumerable<ResponseDtoBase> GenerageModelAsync(

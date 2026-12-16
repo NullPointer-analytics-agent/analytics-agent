@@ -1,5 +1,6 @@
 using LlmService;
 using LlmService.Exceptions;
+using LlmService.DependencyInjection;
 using Microsoft.SemanticKernel;
 using SharedClasses.DependencyInjection;
 using System.Text.Json.Serialization;
@@ -55,6 +56,6 @@ WebApplication app = builder.Build();
 
 app.UseCors();
 app.UseMiddleware<ExceptionMiddleware>();
-app.MapLLMChatEndpoints();
+app.MapLlmChatEndpoints();
 
 app.Run();
