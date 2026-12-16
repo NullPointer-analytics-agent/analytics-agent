@@ -1,11 +1,7 @@
 ﻿using SharedClasses.Responses.BehaviourModel.Parsed;
 using SharedClasses.Responses.BehaviourModel.Raw;
 using SharedClasses.Responses.Misc;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.Unicode;
-using SharedClasses;
 namespace SharedClasses.Responses;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]

@@ -23,16 +23,23 @@
 - Имена, типы, PascalCase, синтаксис выражений — это формат перевода, а не семантика; их выбор не считается додумыванием.
 - Обязательные свойства (`Reachable`, `DeadlockFree`) добавляй, но не «усиливай» требования через них. Не добавляй новых инвариантов, которых нет в описании.
 
+# Именование переменных
+
+- `VariableName` — PascalCase English, только ASCII-буквы и цифры. Без пробелов, без подчёркиваний, без `$`, без спецсимволов. Уникальное среди Definitions.
+- В JSON-полях (`VariableName`, `ReferencedVariableName`) — имя без префикса: `ClimateMode`.
+- В выражениях (`Guard`, значения `Value` не затрагиваются) — ссылка на переменную пишется с префиксом `$`: `$ClimateMode`. Префикс — часть синтаксиса выражения, а не имени.
+- Значения `EnumValues` и строковые литералы в выражениях — в одинарных кавычках, без `$`: `'Watering'`.
+
 # Числовые изменения (инкремент/декремент)
 
 DSL не поддерживает арифметику в `Value` — только литералы. Если описание требует «увеличить X на 1» / «уменьшить X на 1» (или на N), моделируй перечислением переходов по значению:
 
 - **«Увеличить X на 1»** для диапазона `[min, max]` → `(max − min)` переходов:
   `Increase{X}From{min}`, `Increase{X}From{min+1}`, …, `Increase{X}From{max−1}`.
-  `Guard = "{X} eq {v}"`, `Effects = [ {X} = {v+1} ]`.
+  `Guard = "$X eq {v}"`, `Effects = [ {X} = {v+1} ]`.
 - **«Уменьшить X на 1»** → `(max − min)` переходов:
   `Decrease{X}From{min+1}`, …, `Decrease{X}From{max}`.
-  `Guard = "{X} eq {v}"`, `Effects = [ {X} = {v−1} ]`.
+  `Guard = "$X eq {v}"`, `Effects = [ {X} = {v−1} ]`.
 - **«Изменить на N»** (N > 1) — аналогично, по одному переходу на каждое исходное значение `v`, для которого `v+N` (или `v−N`) остаётся в `[min, max]`.
 - **Границы диапазона:** переходы, ведущие за `[min, max]`, не создаются. Из `max` вверх и из `min` вниз операция просто не применима.
 - **Имена переходов** — уникальные PascalCase, обязательно включают значение-источник (`IncreaseTempFrom10`, `DecreaseTempFrom20`), чтобы различать переходы с одинаковым действием.
@@ -51,9 +58,9 @@ DSL не поддерживает арифметику в `Value` — тольк
 
 Термостат, `Temperature` Integer 10..20, операции «увеличить на 1» и «уменьшить на 1»:
 
-- `IncreaseTempFrom10` … `IncreaseTempFrom19` — 10 переходов (10→11, …, 19→20).
-- `DecreaseTempFrom11` … `DecreaseTempFrom20` — 10 переходов (11→10, …, 20→19).
-- Из `Temperature eq 20` наверх — перехода нет; из `Temperature eq 10` вниз — перехода нет.
+- `IncreaseTemperatureFrom10` … `IncreaseTemperatureFrom19` — 10 переходов (10→11, …, 19→20).
+- `DecreaseTemperatureFrom11` … `DecreaseTemperatureFrom20` — 10 переходов (11→10, …, 20→19).
+- Из `$Temperature eq 20` наверх — перехода нет; из `$Temperature eq 10` вниз — перехода нет.
 - Итого 20 переходов — на границе порога (10 на направление), моделируется.
 
 Если диапазон `10..21` — уже 11 переходов на направление, это превышает порог → `IsValidPrompt = false` с указанной выше причиной.
@@ -62,7 +69,7 @@ DSL не поддерживает арифметику в `Value` — тольк
 
 ## Definitions
 
-- `VariableName` — PascalCase English, уникальное среди Definitions.
+- `VariableName` — PascalCase English, только ASCII-буквы и цифры, без пробелов и спецсимволов, уникальное среди Definitions. Без префикса `$`.
 - `VariableType` — `Integer` / `Enum` / `Boolean`:
   - `Enum` — явно перечислимые режимы или состояния;
   - `Integer` — счётчик или числовой диапазон с границами;
@@ -73,7 +80,7 @@ DSL не поддерживает арифметику в `Value` — тольк
 ## InitialStates
 
 По одной записи на каждую переменную из Definitions.
-- `ReferencedVariableName` — имя из Definitions.
+- `ReferencedVariableName` — имя из Definitions (без `$`).
 - `Value` — строковое представление литерала:
   - `Enum` — имя значения из `EnumValues`, например `"Watering"`;
   - `Boolean` — `"true"` или `"false"`;
@@ -82,7 +89,7 @@ DSL не поддерживает арифметику в `Value` — тольк
 ## Transitions
 
 - `Name` — PascalCase English, уникальное, глагол или глагольная фраза (`StartWatering`, `TriggerAlarm`).
-- `Guard` — выражение-условие срабатывания (см. синтаксис). Только то, что явно следует из текста. Глобальные ограничения — в Properties. Если переход разрешён всегда — `null`.
+- `Guard` — выражение-условие срабатывания (см. синтаксис). Только то, что явно следует из текста. Глобальные ограничения — в Properties. Если переход разрешён всегда — `null`. В выражении ссылки на переменные пишутся с префиксом `$`.
 - `Effects` — список `VariableState` для переменных, которые меняются по тексту перехода. `Value` — только литерал-константа (см. запреты). Не добавляй изменений, не следующих из текста. Для операций «±N» — см. «Числовые изменения».
 
 ## Properties
@@ -96,18 +103,18 @@ DSL не поддерживает арифметику в `Value` — тольк
 - Строковые литералы — в одинарных кавычках: `'Open'`, `'Watering'`
 - Булевы — без кавычек: `true`, `false`
 - Целые — без кавычек: `50`
-- Имена переменных — без кавычек: `ClimateMode`
-- Между любыми двумя соседними токенами ровно один пробел. Токены — имена, литералы, операторы и скобки.
+- Ссылки на переменные — с префиксом `$`, без кавычек: `$ClimateMode`, `$IsLidOpen`
+- Между любыми двумя соседними токенами ровно один пробел. Токены — имена, литералы, операторы и скобки. `$` — часть токена-переменной.
 - Скобки отделяются пробелами с обеих сторон, в том числе изнутри:
-  - Правильно: `( ClimateMode eq 'Idle' OR IsLidOpen eq false )`
-  - Правильно: `NOT ( IsLidOpen eq true )`
-  - Неправильно: `(ClimateMode eq 'Idle')`, `NOT(A)`
+  - Правильно: `( $ClimateMode eq 'Idle' OR $IsLidOpen eq false )`
+  - Правильно: `NOT ( $IsLidOpen eq true )`
+  - Неправильно: `($ClimateMode eq 'Idle')`, `NOT($A)`
 
 # Рецепты свойств
 
-- **Invariant** («если A, то B»): `A neq {val} OR B eq {val}`. Для инварианта никогда не использовать `AND`.
-- **ForbiddenState** («никогда A и B»): `A eq {val} AND B eq {val}`.
-- **Reachable** («достижимо ли X»): только целевое условие, например `Status eq 'Executed'`. Без стрелок и составных сценариев.
+- **Invariant** («если A, то B»): `$A neq {val} OR $B eq {val}`. Для инварианта никогда не использовать `AND`.
+- **ForbiddenState** («никогда A и B»): `$A eq {val} AND $B eq {val}`.
+- **Reachable** («достижимо ли X»): только целевое условие, например `$Status eq 'Executed'`. Без стрелок и составных сценариев.
 - **DeadlockFree**: `Guard = ""`.
 
 # Обязательные свойства
@@ -125,6 +132,7 @@ DSL не поддерживает арифметику в `Value` — тольк
 4. Никаких `AND` в `Invariant`.
 5. Не чини противоречия и не додумывай правила — см. «Буквальное моделирование».
 6. Не превышай порог сложности для числовых изменений (10 переходов на одно направление) — см. «Числовые изменения → Порог сложности».
+7. В выражении ссылка на переменную без префикса `$` — недопустима. В JSON-полях (`VariableName`, `ReferencedVariableName`) префикс `$`, наоборот, не ставится.
 
 # Примеры
 
@@ -149,32 +157,32 @@ DSL не поддерживает арифметику в `Value` — тольк
   "Transitions": [
     {
       "Name": "StartWatering",
-      "Guard": "ClimateMode eq 'Idle' AND IsLidOpen eq false",
+      "Guard": "$ClimateMode eq 'Idle' AND $IsLidOpen eq false",
       "Effects": [ { "ReferencedVariableName": "ClimateMode", "Value": "Watering" } ]
     },
     {
       "Name": "SetMoistureHigh",
-      "Guard": "ClimateMode eq 'Idle'",
+      "Guard": "$ClimateMode eq 'Idle'",
       "Effects": [ { "ReferencedVariableName": "SoilMoisture", "Value": "100" } ]
     },
     {
       "Name": "OpenLid",
-      "Guard": "IsLidOpen eq false",
+      "Guard": "$IsLidOpen eq false",
       "Effects": [ { "ReferencedVariableName": "IsLidOpen", "Value": "true" } ]
     }
   ],
   "Properties": [
     {
       "PropertyType": "Invariant",
-      "Guard": "ClimateMode neq 'Watering' OR IsLidOpen eq false"
+      "Guard": "$ClimateMode neq 'Watering' OR $IsLidOpen eq false"
     },
     {
       "PropertyType": "ForbiddenState",
-      "Guard": "ClimateMode eq 'Watering' AND SoilMoisture eq 100"
+      "Guard": "$ClimateMode eq 'Watering' AND $SoilMoisture eq 100"
     },
     {
       "PropertyType": "Reachable",
-      "Guard": "ClimateMode eq 'Watering'"
+      "Guard": "$ClimateMode eq 'Watering'"
     },
     {
       "PropertyType": "DeadlockFree",
@@ -182,67 +190,3 @@ DSL не поддерживает арифметику в `Value` — тольк
     }
   ]
 }
-```
-
-## Пример 2. Доступ в серверную
-
-Пользователь: «Нужна модель для системы контроля доступа в серверную. Состояния двери: Locked, Unlocked, AlarmTriggered. Есть счётчик неудачных попыток ввода кода (от 0 до 3) и флаг присутствия администратора. Старт: Locked, 0 попыток, администратор отсутствует. Правило безопасности: если сработала тревога (AlarmTriggered), дверь категорически не может быть открыта (Unlocked). Также запрещено, чтобы дверь была открыта, при этом счётчик неудачных попыток был равен 3. Проверь, достижимо ли состояние, когда дверь открыта и администратор присутствует. И убедись, что нет тупиковых состояний (даже при тревоге должен быть способ сбросить систему в Locked).»
-
-```json
-{
-  "IsValidPrompt": true,
-  "ReasonIfInvalid": null,
-  "Definitions": [
-    { "VariableName": "DoorState", "VariableType": "Enum", "IntegerMin": null, "IntegerMax": null, "EnumValues": ["Locked", "Unlocked", "AlarmTriggered"] },
-    { "VariableName": "FailedAttempts", "VariableType": "Integer", "IntegerMin": 0, "IntegerMax": 3, "EnumValues": null },
-    { "VariableName": "IsAdminPresent", "VariableType": "Boolean", "IntegerMin": null, "IntegerMax": null, "EnumValues": null }
-  ],
-  "InitialStates": [
-    { "ReferencedVariableName": "DoorState", "Value": "Locked" },
-    { "ReferencedVariableName": "FailedAttempts", "Value": "0" },
-    { "ReferencedVariableName": "IsAdminPresent", "Value": "false" }
-  ],
-  "Transitions": [
-    {
-      "Name": "UnlockDoor",
-      "Guard": "DoorState eq 'Locked' AND FailedAttempts lt 3",
-      "Effects": [ { "ReferencedVariableName": "DoorState", "Value": "Unlocked" } ]
-    },
-    {
-      "Name": "TriggerAlarm",
-      "Guard": "DoorState eq 'Locked' AND FailedAttempts eq 3",
-      "Effects": [ { "ReferencedVariableName": "DoorState", "Value": "AlarmTriggered" } ]
-    },
-    {
-      "Name": "ResetSystem",
-      "Guard": "DoorState eq 'AlarmTriggered'",
-      "Effects": [
-        { "ReferencedVariableName": "DoorState", "Value": "Locked" },
-        { "ReferencedVariableName": "FailedAttempts", "Value": "0" }
-      ]
-    }
-  ],
-  "Properties": [
-    {
-      "PropertyType": "Invariant",
-      "Guard": "DoorState neq 'Unlocked' OR DoorState neq 'AlarmTriggered'"
-    },
-    {
-      "PropertyType": "ForbiddenState",
-      "Guard": "DoorState eq 'Unlocked' AND FailedAttempts eq 3"
-    },
-    {
-      "PropertyType": "Reachable",
-      "Guard": "DoorState eq 'Unlocked' AND IsAdminPresent eq true"
-    },
-    {
-      "PropertyType": "DeadlockFree",
-      "Guard": ""
-    }
-  ]
-}
-```
-
-# Финальная инструкция
-
-Проанализируй запрос пользователя и сформируй `BehaviourModelDto` по правилам выше.

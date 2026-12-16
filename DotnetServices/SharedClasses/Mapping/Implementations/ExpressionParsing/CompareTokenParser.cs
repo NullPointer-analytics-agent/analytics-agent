@@ -26,7 +26,7 @@ internal static class CompareTokenParser
 
     private static bool IsVariableName(string token)
     {
-        return token[0] >= 'A' && token[0] <= 'Z';
+        return token[0] == '$';
     }
 
     private static string TrimQuotes(string rawValue)
@@ -73,7 +73,7 @@ internal static class CompareTokenParser
         if (IsVariableName(leftOperand))
         {
             leftIsVariable = true;
-            referencedVariableName = leftOperand;
+            referencedVariableName = leftOperand[1..];
 
         }
         if (IsVariableName(rightOperand))
@@ -83,7 +83,7 @@ internal static class CompareTokenParser
                 throw new ModelInvalidException("Cannot compare two variables");
             }
             leftIsVariable = false;
-            referencedVariableName = rightOperand;
+            referencedVariableName = rightOperand[1..];
         }
 
         if (referencedVariableName == string.Empty)
