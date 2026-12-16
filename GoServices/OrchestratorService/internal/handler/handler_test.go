@@ -12,7 +12,7 @@ import (
 func TestAnalyzeWithExplanation(t *testing.T) {
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/chat/":
+		case "/api/chat/generate":
 			w.Write([]byte(`{"type":"message_dto","MessageType":"RequestStarted"}` + "\n"))
 			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[]}` + "\n"))
 		case "/api/chat/explain":
@@ -71,7 +71,7 @@ func TestAnalyzeWithExplanation(t *testing.T) {
 func TestExplanationError(t *testing.T) {
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/chat/":
+		case "/api/chat/generate":
 			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[]}` + "\n"))
 		case "/api/chat/explain":
 			w.WriteHeader(http.StatusInternalServerError)
@@ -105,7 +105,7 @@ func TestExplanationError(t *testing.T) {
 
 func TestIncompleteVerification(t *testing.T) {
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/chat/" {
+		if r.URL.Path != "/api/chat/generate" {
 			t.Error("unexpected explanation request")
 			w.WriteHeader(http.StatusBadRequest)
 			return

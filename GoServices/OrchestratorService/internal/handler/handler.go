@@ -26,18 +26,25 @@ type AnalysisFrame struct {
 	Model        json.RawMessage `json:"model"`
 	Verification json.RawMessage `json:"verification"`
 	Explanation  json.RawMessage `json:"explanation"`
+	Comment      string          `json:"comment,omitempty"`
 	Verified     bool            `json:"verified"`
 	Corrected    bool            `json:"corrected"`
 }
 
-func NewHandler(llm *client.LLMClient, checker *client.ModelCheckerClient) *Handler {
+func NewHandler(
+	llm *client.LLMClient,
+	checker *client.ModelCheckerClient,
+) *Handler {
 	return &Handler{
 		Analyzer: service.NewAnalyzer(llm, checker),
 		Refiner:  llm,
 	}
 }
 
-func (h *Handler) Analyze(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Analyze(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -52,12 +59,27 @@ func (h *Handler) Analyze(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "prompt is empty", http.StatusBadRequest)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming is not supported", http.StatusInternalServerError)
+	if strings.TrimSpace(request.PreviousText) != "" {
+		http.Error(
+			w,
+			"previous text refinement is not supported",
+			http.StatusBadRequest,
+		)
 		return
 	}
-	w.Header().Set("Content-Type", "text/x-ndjson; charset=utf-8")
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(
+			w,
+			"streaming is not supported",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+	w.Header().Set(
+		"Content-Type",
+		"text/x-ndjson; charset=utf-8",
+	)
 	w.Header().Set("Cache-Control", "no-cache")
 	encoder := json.NewEncoder(w)
 	send := func(value interface{}) error {
@@ -71,7 +93,6 @@ func (h *Handler) Analyze(w http.ResponseWriter, r *http.Request) {
 		result, err := h.Analyzer.AnalyzeWithRefinement(
 			r.Context(),
 			request.Prompt,
-			request.PreviousText,
 			h.Refiner,
 			send,
 		)
@@ -91,28 +112,18 @@ func (h *Handler) Analyze(w http.ResponseWriter, r *http.Request) {
 			Model:        final.Model,
 			Verification: final.Verification,
 			Explanation:  final.Explanation,
+			Comment:      result.Comment,
 			Verified:     result.Verified,
 			Corrected:    corrected,
 		}); err != nil {
 			return
 		}
 	} else {
-		prompt := request.Prompt
-		if strings.TrimSpace(request.PreviousText) != "" {
-			if err := send(map[string]string{
-				"type":   "orchestrator_status",
-				"status": "LLMRefiningText",
-			}); err != nil {
-				return
-			}
-			refined, err := h.Refiner.Refine(r.Context(), request.PreviousText, prompt)
-			if err != nil {
-				sendError(send, "refinement", err)
-				return
-			}
-			prompt = refined
-		}
-		_, err := h.Analyzer.Analyze(r.Context(), prompt, send)
+		_, err := h.Analyzer.Analyze(
+			r.Context(),
+			request.Prompt,
+			send,
+		)
 		if err != nil {
 			handleError(send, err)
 			return
@@ -128,10 +139,16 @@ func handleError(send service.FrameSender, err error) {
 	var analysisErr *service.AnalysisError
 	if errors.As(err, &analysisErr) {
 		sendError(send, analysisErr.Stage, analysisErr.Err)
+		return
 	}
+	sendError(send, "orchestrator", err)
 }
 
-func sendError(send func(interface{}) error, stage string, err error) {
+func sendError(
+	send func(interface{}) error,
+	stage string,
+	err error,
+) {
 	send(map[string]string{
 		"type":    "orchestrator_error",
 		"stage":   stage,

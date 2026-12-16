@@ -41,7 +41,7 @@ func (c *LLMClient) Generate(ctx context.Context, prompt string, onFrame func(js
 	request := map[string]string{
 		"Prompt": prompt,
 	}
-	return c.stream(ctx, "/api/chat/", request, "parsed_behaviour_model_dto", onFrame)
+	return c.stream(ctx, "/api/chat/generate", request, "parsed_behaviour_model_dto", onFrame)
 }
 
 func (c *LLMClient) Explain(ctx context.Context, prompt string, model json.RawMessage, result json.RawMessage, onFrame func(json.RawMessage) error) (json.RawMessage, error) {
