@@ -1392,3 +1392,16 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+
+.chat-thread { display:flex; flex-direction:column; gap:28px; padding-bottom:16px; }
+.chat-turn { display:flex; flex-direction:column; gap:18px; min-width:0; }
+.chat-user-message { align-self:flex-end; max-width:85%; background:#e2f3ed; border:1px solid #c8e6d9; border-radius:17px; padding:16px 20px; overflow-wrap:anywhere; }
+.chat-user-message p { white-space:pre-wrap; line-height:1.55; margin:10px 0; }
+.chat-copy { border:0; background:none; color:#0f806d; font:inherit; font-size:13px; cursor:pointer; padding:0; }
+.chat-answer { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.chat-answer h3 { margin:0; font-size:18px; }
+.chat-answer .checker-badge { align-self:flex-start; white-space:normal; }
+.chat-answer .result-sections-wrapper { margin-top:0; }
+.chat-composer { position:sticky; bottom:0; z-index:5; box-shadow:0 -4px 20px #19231f0d; margin-top:16px; }
+.chat-composer textarea { height:100px; }
+@media(max-width:800px){ .chat-user-message { max-width:100%; } .chat-answer .properties-list,.chat-answer .transitions-grid { grid-template-columns:minmax(0,1fr); } }
