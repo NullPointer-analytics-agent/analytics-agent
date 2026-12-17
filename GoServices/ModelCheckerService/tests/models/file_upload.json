@@ -1,0 +1,122 @@
+{
+    "variables": [
+        {
+            "name": "status",
+            "type": "enum",
+            "values": ["Start", "Uploaded", "Validated", "Completed"]
+        },
+        {
+            "name": "file_valid",
+            "type": "boolean"
+        }
+    ],
+    "initial": {
+        "status": "Start",
+        "file_valid": false
+    },
+    "transitions": [
+        {
+            "name": "Upload",
+            "guard": {
+                "eq": [{"var": "status"}, "Start"]
+            },
+            "effects": [
+                {"set": ["status", "Uploaded"]}
+            ]
+        },
+        {
+            "name": "Validate",
+            "guard": {
+                "eq": [{"var": "status"}, "Uploaded"]
+            },
+            "effects": [
+                {"set": ["status", "Validated"]},
+                {"set": ["file_valid", true]}
+            ]
+        },
+        {
+            "name": "SkipValidation",
+            "guard": {
+                "eq": [{"var": "status"}, "Uploaded"]
+            },
+            "effects": [
+                {"set": ["status", "Completed"]}
+            ]
+        },
+        {
+            "name": "Finish",
+            "guard": {
+                "eq": [{"var": "status"}, "Validated"]
+            },
+            "effects": [
+                {"set": ["status", "Completed"]}
+            ]
+        }
+    ],
+    "properties": [
+        {
+            "id": "Property1",
+            "type": "invariant",
+            "expression": {
+                "or": [
+                    {"neq": [{"var": "status"}, "Completed"]},
+                    {"eq": [{"var": "file_valid"}, true]}
+                ]
+            }
+        },
+        {
+            "id": "Property2",
+            "type": "invariant",
+            "expression": {
+                "or": [
+                    {"neq": [{"var": "status"}, "Validated"]},
+                    {"eq": [{"var": "file_valid"}, true]}
+                ]
+            }
+        },
+        {
+            "id": "Property3",
+            "type": "forbidden_state",
+            "expression": {
+                "and": [
+                    {"eq": [{"var": "status"}, "Completed"]},
+                    {"eq": [{"var": "file_valid"}, false]}
+                ]
+            }
+        },
+        {
+            "id": "Property4",
+            "type": "forbidden_state",
+            "expression": {
+                "and": [
+                    {"eq": [{"var": "status"}, "Start"]},
+                    {"eq": [{"var": "file_valid"}, true]}
+                ]
+            }
+        },
+        {
+            "id": "Property5",
+            "type": "reachable",
+            "expression": {
+                "and": [
+                    {"eq": [{"var": "status"}, "Completed"]},
+                    {"eq": [{"var": "file_valid"}, true]}
+                ]
+            }
+        },
+        {
+            "id": "Property6",
+            "type": "reachable",
+            "expression": {
+                "and": [
+                    {"eq": [{"var": "status"}, "Validated"]},
+                    {"eq": [{"var": "file_valid"}, false]}
+                ]
+            }
+        },
+        {
+            "id": "Property7",
+            "type": "deadlock_free"
+        }
+    ]
+}

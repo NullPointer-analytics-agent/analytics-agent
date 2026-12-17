@@ -1,4 +1,4 @@
 ﻿namespace LlmService.Exceptions;
 
-public class InvalidLlmNameException : Exception { }
-public class InvalidBehaviourModelException : Exception { }
+public class PromptInvalidException(string message) : Exception(message); 
+public class LlmConnectionErrorException(string message) : Exception(message);

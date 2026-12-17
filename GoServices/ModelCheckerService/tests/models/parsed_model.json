@@ -1,0 +1,105 @@
+{
+    "type": "parsed_behaviour_model_dto",
+    "Definitions": [
+        {
+            "VariableName": "approved",
+            "VariableType": "Boolean"
+        }
+    ],
+    "InitialStates": [
+        {
+            "ReferencedVariableName": "approved",
+            "Value": {
+                "BoolValue": false
+            }
+        }
+    ],
+    "Transitions": [
+        {
+            "Name": "Approve",
+            "Guard": {
+                "TreeRoot": {
+                    "NodeType": "Equal",
+                    "LeftChild": {
+                        "NodeType": "VariableReference",
+                        "ReferencedVariableName": "approved"
+                    },
+                    "RightChild": {
+                        "NodeType": "ConstantValue",
+                        "Value": {
+                            "BoolValue": false
+                        }
+                    }
+                }
+            },
+            "Effects": [
+                {
+                    "ReferencedVariableName": "approved",
+                    "Value": {
+                        "BoolValue": true
+                    }
+                }
+            ]
+        }
+    ],
+    "Properties": [
+        {
+            "PropertyType": "Invariant",
+            "Guard": {
+                "TreeRoot": {
+                    "NodeType": "Equal",
+                    "LeftChild": {
+                        "NodeType": "VariableReference",
+                        "ReferencedVariableName": "approved"
+                    },
+                    "RightChild": {
+                        "NodeType": "ConstantValue",
+                        "Value": {
+                            "BoolValue": false
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "PropertyType": "ForbiddenState",
+            "Guard": {
+                "TreeRoot": {
+                    "NodeType": "Equal",
+                    "LeftChild": {
+                        "NodeType": "VariableReference",
+                        "ReferencedVariableName": "approved"
+                    },
+                    "RightChild": {
+                        "NodeType": "ConstantValue",
+                        "Value": {
+                            "BoolValue": true
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "PropertyType": "Reachable",
+            "Guard": {
+                "TreeRoot": {
+                    "NodeType": "Equal",
+                    "LeftChild": {
+                        "NodeType": "VariableReference",
+                        "ReferencedVariableName": "approved"
+                    },
+                    "RightChild": {
+                        "NodeType": "ConstantValue",
+                        "Value": {
+                            "BoolValue": true
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "PropertyType": "DeadlockFree",
+            "Guard": null
+        }
+    ]
+}

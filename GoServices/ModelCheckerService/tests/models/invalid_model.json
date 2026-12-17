@@ -1,0 +1,28 @@
+{
+    "variables": [
+        {
+            "name": "approved",
+            "type": "boolean"
+        }
+    ],
+    "initial": {
+        "approved": false
+    },
+    "transitions": [
+        {
+            "name": "Approve",
+            "guard": {
+                "eq": [{"var": "approved"}, false]
+            },
+            "effects": [
+                {"set": ["unknown_variable", true]}
+            ]
+        }
+    ],
+    "properties": [
+        {
+            "id": "Property1",
+            "type": "deadlock_free"
+        }
+    ]
+}

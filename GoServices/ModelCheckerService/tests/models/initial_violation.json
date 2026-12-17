@@ -1,0 +1,45 @@
+{
+    "variables": [
+        {
+            "name": "approved",
+            "type": "boolean"
+        }
+    ],
+    "initial": {
+        "approved": false
+    },
+    "transitions": [
+        {
+            "name": "Approve",
+            "guard": {
+                "eq": [{"var": "approved"}, false]
+            },
+            "effects": [
+                {"set": ["approved", true]}
+            ]
+        }
+    ],
+    "properties": [
+        {
+            "id": "Property1",
+            "type": "invariant",
+            "expression": {
+                "eq": [{"var": "approved"}, true]
+            }
+        },
+        {
+            "id": "Property2",
+            "type": "forbidden_state",
+            "expression": {
+                "eq": [{"var": "approved"}, false]
+            }
+        },
+        {
+            "id": "Property3",
+            "type": "reachable",
+            "expression": {
+                "eq": [{"var": "approved"}, false]
+            }
+        }
+    ]
+}
