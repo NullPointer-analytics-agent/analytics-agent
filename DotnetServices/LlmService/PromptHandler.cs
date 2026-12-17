@@ -1,5 +1,4 @@
-﻿using Azure;
-using LlmService.Exceptions;
+﻿using LlmService.Exceptions;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 using Microsoft.SemanticKernel.Connectors.OpenAI;
