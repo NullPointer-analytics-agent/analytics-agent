@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { API_BASE_URL } from '@/api'
-import type { ParsedExpression, Token } from '@/api/behaviour'
-import ExpressionTree from './ExpressionTree.vue'
 import {
   isMessageDto,
   isParsedBehaviourModelDto,
@@ -11,15 +9,9 @@ import {
   isModelCheckerResult,
   isOrchestratorError,
   isExplanationResponse,
-  type CheckerResult,
-  type PropertyResult,
-  type Trace,
-  type Step,
-  type ParsedBehaviourModelDto,
+  isFixedPromptDto,
+  isAnalysisResult,
   type ResponseFrame,
-  type ValueContainer,
-  type VariableType,
-  type PropertyType,
 } from '@/api/behaviour'
 import { useRouter } from 'vue-router'
 import '@/assets/dialog.css'
@@ -27,22 +19,19 @@ import '@/assets/dialog.css'
 const authStore = useAuthStore()
 const router = useRouter()
 
-interface Session {
-  id: number
-  title: string
-  description: string
-  date: string
-  createdAt: string
-  requirements: string
-  status: 'error' | 'success' | 'warning'
-  isLoading: boolean
-  statusText: string
-  model: ParsedBehaviourModelDto | null
-  orchestratorStatus?: string
-  checkerResult?: CheckerResult
-  explanation?: { review: string; hints: string[] }
-  explanationError?: string
-}
+import type { Session, AnalysisTurn } from '@/components/chat/types'
+import AnalysisDetails from '@/components/chat/AnalysisDetails.vue'
+import { EXAMPLE_PROMPTS } from '@/components/chat/examples'
+import {
+  EmptyResponseError,
+  HttpError,
+  STOPPED_INFO,
+  describeRequestError,
+  describeServiceError,
+  describeStageError,
+  lateStageNotice,
+  noticeText,
+} from '@/components/chat/errors'
 
 const storageKey = computed(() => `analytics-agent-sessions-${authStore.user?.id ?? 'guest'}`)
 function loadSessions(): Session[] {
@@ -60,7 +49,23 @@ function loadSessions(): Session[] {
               typeof item.createdAt === 'string' &&
               typeof item.title === 'string',
           )
-          .map((item) => ({ ...item, isLoading: false, orchestratorStatus: '' }))
+          .map((item) => {
+            const interrupted = item.statusText === 'Проверяется'
+            return {
+              ...item,
+              isLoading: false,
+              orchestratorStatus: '',
+              statusText: interrupted ? 'Не завершено' : item.statusText,
+              errorInfo: interrupted
+                ? {
+                    tone: 'warning' as const,
+                    title: 'Проверка была прервана',
+                    hint: 'Страница была закрыта или обновлена до завершения ответа. Нажмите «Повторить запрос».',
+                    retryable: true,
+                  }
+                : item.errorInfo,
+            }
+          })
       : []
   } catch {
     return []
@@ -70,6 +75,7 @@ const sessions = ref<Session[]>(loadSessions())
 const sidebarOpen = ref(true)
 const searchQuery = ref('')
 const requirements = ref('')
+const isEditing = ref(false)
 
 if (authStore.isAuthenticated) {
   requirements.value = sessionStorage.getItem('analytics-agent-pending-requirements') ?? ''
@@ -99,40 +105,16 @@ function confirmDelete() {
   sessions.value = sessions.value.filter((s) => s.id !== id)
   if (activeSessionId.value === id) {
     newDialog()
-    isLoading.value = false
   }
   pendingDeleteId.value = null
 }
 
 const abortControllers = new Map<number | null, AbortController>()
+const userStopped = new Set<number | null>() // запросы, которые пользователь остановил сам
 
 const isStartDialog = ref(false)
-const isLoading = ref(false)
-const isEditing = ref(true)
-const errorLLM = ref<string | null>(null)
-
-const modelResult = ref<ParsedBehaviourModelDto | null>(null)
 
 const activeSession = computed(() => sessions.value.find((s) => s.id === activeSessionId.value))
-const checkerResult = computed(() => activeSession.value?.checkerResult ?? null)
-const explanation = computed(() => activeSession.value?.explanation ?? null)
-const explanationError = computed(() => activeSession.value?.explanationError ?? '')
-
-// Свёрнуты ли панели результатов
-const modelCollapsed = ref(false)
-const checkerCollapsed = ref(false)
-const explanationCollapsed = ref(false)
-
-// Сводка по свойствам — показывается в заголовке панели, даже когда она свёрнута
-const checkerCounts = computed(() => {
-  const results = checkerResult.value?.results ?? []
-  return {
-    holds: results.filter((r) => r.status === 'PROPERTY_HOLDS').length,
-    violated: results.filter((r) => r.status === 'PROPERTY_VIOLATED').length,
-    other: results.filter((r) => r.status === 'TIMEOUT' || r.status === 'ENGINE_ERROR').length,
-  }
-})
-
 const userName = computed(() => authStore.user?.name || 'Имя Фамилия')
 
 const userEmail = computed(() => authStore.user?.email || 'name@mail.ru')
@@ -172,132 +154,11 @@ const earlierSessions = computed(() =>
   filteredSessions.value.filter((s) => groupFor(s) === 'earlier'),
 )
 
-function formatValue(value: ValueContainer): string {
-  if (value?.IntValue != null) return String(value.IntValue)
-  if (value?.BoolValue != null) return String(value.BoolValue)
-  if (value?.EnumValue != null) return value.EnumValue
-  return 'Не задано'
-}
-
-function formatToken(token: Token): string {
-  if (token.token_type === 'operator') {
-    const operators: Record<string, string> = {
-      And: 'AND',
-      Or: 'OR',
-      Not: 'NOT',
-      LeftBracket: '(',
-      RightBracket: ')',
-    }
-
-    return operators[token.OperatorType] ?? '?'
-  }
-
-  const operators: Record<string, string> = {
-    Equal: '==',
-    NotEqual: '!=',
-    Greater: '>',
-    Less: '<',
-    GreaterOrEqual: '>=',
-    LessOrEqual: '<=',
-  }
-
-  const variable = token.ReferencedVariableName
-  const value = formatValue(token.Value)
-  const operator = operators[token.OperatorType] ?? '?'
-
-  return token.LeftIsVariable
-    ? `${variable} ${operator} ${value}`
-    : `${value} ${operator} ${variable}`
-}
-
-// Узел дерева выражения
-type ExpressionTreeNode =
-  | {
-      kind: 'operator'
-      label: string
-      children: ExpressionTreeNode[]
-    }
-  | {
-      kind: 'operand'
-      label: string
-    }
-
-function buildExpressionTree(rpn: Token[] | null): ExpressionTreeNode | null {
-  if (!rpn?.length) return null
-
-  const stack: ExpressionTreeNode[] = []
-
-  for (const token of rpn) {
-    if (token.token_type === 'operator') {
-      switch (token.OperatorType) {
-        case 'Not': {
-          if (stack.length < 1) return null
-          const child = stack.pop()!
-          stack.push({
-            kind: 'operator',
-            label: 'NOT',
-            children: [child],
-          })
-          break
-        }
-
-        case 'And':
-        case 'Or': {
-          if (stack.length < 2) return null
-          const right = stack.pop()!
-          const left = stack.pop()!
-          stack.push({
-            kind: 'operator',
-            label: token.OperatorType.toUpperCase(),
-            children: [left, right],
-          })
-          break
-        }
-
-        case 'LeftBracket':
-        case 'RightBracket':
-          return null
-
-        default:
-          return null
-      }
-    } else {
-      stack.push({
-        kind: 'operand',
-        label: formatToken(token),
-      })
-    }
-  }
-  if (stack.length !== 1) return null
-  const [root] = stack
-  if (!root) return null
-  return root
-}
-
-function formatExpression(
-  expression: ParsedExpression | null,
-  fallback = 'Нет дополнительных условий',
-): string {
-  if (!expression || !expression.Infix?.length) return fallback
-
-  return (expression.Infix ?? []).map(formatToken).join(' ')
-}
-
-function formatPropertyName(type: PropertyType): string {
-  const names: Record<PropertyType, string> = {
-    Invariant: 'Инвариант',
-    Reachable: 'Достижимость',
-    ForbiddenState: 'Запрещённое состояние',
-    DeadlockFree: 'Отсутствие тупиков',
-  }
-
-  return names[type] ?? 'Неизвестное свойство'
-}
-
-// --- Оркестратор и Model Checker ---
 const orchestratorStatusTexts: Record<string, string> = {
   ModelCheckerWorking: 'Модель проверяется в Model Checker…',
   LLMWritingExplanation: 'LLM формулирует объяснение результатов…',
+  LLMCorrectingText: 'LLM исправляет требования…',
+  RecheckingModel: 'Повторная проверка модели…',
   Finished: '',
 }
 
@@ -305,105 +166,23 @@ function orchestratorStatusText(status: string): string {
   return status in orchestratorStatusTexts ? orchestratorStatusTexts[status]! : status
 }
 
-const stageNames: Record<string, string> = {
-  llm: 'Ошибка LLM',
-  model_checker: 'Ошибка Model Checker',
-  explanation: 'Ошибка объяснения',
-}
-
-const checkerPropertyNames: Record<string, string> = {
-  invariant: 'Инвариант',
-  reachable: 'Достижимость',
-  forbidden_state: 'Запрещённое состояние',
-  deadlock_free: 'Отсутствие тупиков',
-}
-
-const propertyStatusTexts: Record<string, string> = {
-  PROPERTY_HOLDS: 'Выполняется',
-  PROPERTY_VIOLATED: 'Нарушено',
-  TIMEOUT: 'Таймаут',
-  ENGINE_ERROR: 'Ошибка движка',
-}
-
-const propertyStatusClasses: Record<string, string> = {
-  PROPERTY_HOLDS: 'success',
-  PROPERTY_VIOLATED: 'error',
-  TIMEOUT: 'warning',
-  ENGINE_ERROR: 'error',
-}
-
-function normalizePropertyType(type: string): string {
-  return type.replace(/_/g, '').toLowerCase()
-}
-
-// Формула свойства из модели. В результате проверки нет формулы, только property_id,
-// поэтому сопоставляем по порядку и типу; если не совпало — формулу не показываем.
-function propertyFormula(result: PropertyResult, index: number): string | null {
-  const property = modelResult.value?.Properties?.[index]
-  if (!property?.Guard?.Infix?.length) return null
-  if (
-    normalizePropertyType(property.PropertyType) !== normalizePropertyType(result.property_type)
-  ) {
-    return null
+// авторост поля ввода (только в диалоге; на стартовой карточке высота остаётся из CSS)
+const composerRef = ref<HTMLTextAreaElement | null>(null)
+const COMPOSER_MAX_HEIGHT = 220
+function autoGrow() {
+  const el = composerRef.value
+  if (!el) return
+  if (!activeSession.value) {
+    el.style.height = ''
+    return
   }
-  return formatExpression(property.Guard)
+  el.style.height = 'auto'
+  const borders = el.offsetHeight - el.clientHeight
+  el.style.height = `${Math.min(el.scrollHeight + borders, COMPOSER_MAX_HEIGHT)}px`
 }
-
-interface TraceVar {
-  name: string
-  value: string
-  prev?: string // значение на предыдущем шаге, если переменная изменилась
-  changed: boolean
-}
-
-interface TraceRow {
-  step: Step
-  vars: TraceVar[]
-}
-
-type TraceKind = 'counterexample' | 'witness'
-
-// Для каждого шага помечаем переменные, изменившиеся по сравнению с предыдущим шагом
-function traceRows(trace: Trace): TraceRow[] {
-  let previous: Step['state'] | null = null
-  return trace.steps.map((step) => {
-    const before = previous
-    const vars = Object.entries(step.state).map(([name, value]) => {
-      const changed = before !== null && before[name] !== value
-      return {
-        name,
-        value: String(value),
-        prev: changed && before !== null && name in before ? String(before[name]) : undefined,
-        changed,
-      }
-    })
-    previous = step.state
-    return { step, vars }
-  })
-}
-
-function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; rows: TraceRow[] }[] {
-  const traces: { kind: TraceKind; title: string; rows: TraceRow[] }[] = []
-  if (result.counterexample) {
-    traces.push({
-      kind: 'counterexample',
-      title: 'Контрпример',
-      rows: traceRows(result.counterexample),
-    })
-  }
-  if (result.witness) {
-    traces.push({
-      kind: 'witness',
-      title: 'Свидетельство достижимости',
-      rows: traceRows(result.witness),
-    })
-  }
-  return traces
-}
+watch([requirements, activeSessionId], () => nextTick(autoGrow))
 
 async function askLLM(sessionId: number | null) {
-  if (!requirements.value.trim()) return
-
   const session = sessions.value.find((s) => s.id === sessionId)
   if (!session) return
   const currentSession = session
@@ -415,26 +194,66 @@ async function askLLM(sessionId: number | null) {
   const controller = new AbortController()
   abortControllers.set(sessionId, controller)
 
+  currentSession.status = 'warning'
+  currentSession.statusText = 'Проверяется'
   currentSession.isLoading = true
   loadingSessionId.value = sessionId
-  isLoading.value = true
   isStartDialog.value = true
-  isEditing.value = false
-  errorLLM.value = null
-  modelResult.value = null
   currentSession.model = null
   currentSession.orchestratorStatus = ''
   currentSession.checkerResult = undefined
   currentSession.explanation = undefined
   currentSession.explanationError = undefined
-  modelCollapsed.value = false
-  checkerCollapsed.value = false
-  explanationCollapsed.value = false
+  currentSession.errorInfo = undefined
+  currentSession.fixedPrompt = undefined
+  currentSession.showFixedPrompt = false
 
   let receivedModel = false
   let receivedError = false
+  let finished = false // пришла терминальная ошибка: ждать больше нечего, даже если сервер не закрыл поток
+
+  // Исправленный текст — главный результат, поэтому при первом получении раскрываем панель
+  function storeFixedPrompt(next: NonNullable<Session['fixedPrompt']>) {
+    const hadText = !!currentSession.fixedPrompt?.text?.trim()
+    currentSession.fixedPrompt = next
+    if (!hadText && next.text?.trim()) currentSession.showFixedPrompt = true
+  }
 
   function handleFrame(frame: ResponseFrame) {
+    if (isFixedPromptDto(frame)) {
+      storeFixedPrompt({
+        ...currentSession.fixedPrompt,
+        text: frame.FixedPrompt,
+        comment: frame.Comment,
+      })
+      return
+    }
+
+    if (isAnalysisResult(frame)) {
+      const hasFix =
+        frame.corrected === true ||
+        (typeof frame.comment === 'string' && frame.comment.trim() !== '') ||
+        !!currentSession.fixedPrompt
+
+      if (hasFix) {
+        // Уже полученный fixedPrompt.text приоритетнее frame.text:
+        // analysis_result с corrected: true может нести исходный текст, если Corrected == null
+        const nextText =
+          currentSession.fixedPrompt?.text?.trim() ||
+          (frame.corrected && frame.text?.trim()) ||
+          frame.text?.trim() ||
+          ''
+        storeFixedPrompt({
+          text: nextText,
+          comment: frame.comment ?? currentSession.fixedPrompt?.comment ?? '',
+          verified: frame.verified,
+          checkerResult: frame.verification ?? undefined,
+          model: frame.model ?? undefined,
+        })
+      }
+      return
+    }
+
     if (isOrchestratorStatus(frame)) {
       currentSession.orchestratorStatus = orchestratorStatusText(frame.status)
       return
@@ -443,6 +262,22 @@ async function askLLM(sessionId: number | null) {
     if (isModelCheckerResult(frame)) {
       // PROPERTY_VIOLATED и CHECK_INCOMPLETE — это результат проверки, а не ошибка сервера
       currentSession.checkerResult = frame.result
+
+      // Итоговый статус диалога: «Успешно» только если нарушений нет и проверка завершена
+      const results = frame.result.results ?? []
+      if (results.some((r) => r.status === 'PROPERTY_VIOLATED')) {
+        currentSession.status = 'warning'
+        currentSession.statusText = 'Есть нарушения'
+      } else if (
+        frame.result.status !== 'CHECK_COMPLETED' ||
+        results.some((r) => r.status === 'TIMEOUT' || r.status === 'ENGINE_ERROR')
+      ) {
+        currentSession.status = 'warning'
+        currentSession.statusText = 'Проверка не завершена'
+      } else {
+        currentSession.status = 'success'
+        currentSession.statusText = 'Требования корректны'
+      }
       return
     }
 
@@ -457,30 +292,21 @@ async function askLLM(sessionId: number | null) {
     }
 
     if (isOrchestratorError(frame)) {
-      const message = `${stageNames[frame.stage] ?? 'Ошибка оркестратора'}: ${
-        frame.message || 'Ошибка при обработке запроса'
-      }`
+      const { info, fatal } = describeStageError(frame.stage, frame.message)
+      currentSession.orchestratorStatus = ''
 
-      // Ошибка объяснения — модель и результат Model Checker остаются как есть
-      if (frame.stage === 'explanation') {
-        currentSession.explanationError = message
-        currentSession.orchestratorStatus = ''
+      // Объяснение/исправление не получились — основной результат остаётся на экране
+      if (!fatal) {
+        currentSession.explanationError = noticeText(info)
         return
       }
 
       receivedError = true
+      finished = true
       currentSession.status = 'error'
-      currentSession.statusText = message
-      currentSession.orchestratorStatus = ''
+      currentSession.statusText = info.title
+      currentSession.errorInfo = info
       if (!receivedModel) currentSession.model = null // уже полученную модель не стираем
-
-      if (activeSessionId.value === sessionId) {
-        errorLLM.value = message
-        if (!receivedModel) {
-          modelResult.value = null
-          isEditing.value = true
-        }
-      }
       return
     }
 
@@ -493,28 +319,22 @@ async function askLLM(sessionId: number | null) {
           break
 
         default: {
-          receivedError = true
+          console.log('LLM Error:', frame.MessageType, frame.Message)
 
-          const message =
-            frame.MessageType + ': ' + (frame.Message || 'Ошибка при обработке запроса')
-          console.log('LLM Error:', message, frame.MessageType)
-
-          // Модель уже получена, значит ошибка пришла на этапе объяснения — ничего не стираем
+          // Модель уже получена, значит сбой на позднем этапе — ничего не стираем
           if (receivedModel) {
-            receivedError = false
-            currentSession.explanationError = message
+            currentSession.explanationError = lateStageNotice()
             return
           }
 
-          currentSession.status = 'error'
-          currentSession.statusText = message
+          const info = describeServiceError(frame.MessageType, frame.Message)
+          receivedError = true
+          finished = true
+          // «Это не описание системы» — не сбой сервера, поэтому не красная ошибка
+          currentSession.status = info.tone === 'warning' ? 'warning' : 'error'
+          currentSession.statusText = info.tone === 'warning' ? 'Нужно уточнить запрос' : info.title
+          currentSession.errorInfo = info
           currentSession.model = null
-
-          if (activeSessionId.value === sessionId) {
-            modelResult.value = null
-            errorLLM.value = message
-            isEditing.value = true
-          }
         }
       }
 
@@ -525,13 +345,8 @@ async function askLLM(sessionId: number | null) {
       receivedModel = true
 
       currentSession.model = frame
-      currentSession.status = 'success'
-      currentSession.statusText = 'Успешно'
-
-      if (activeSessionId.value === sessionId) {
-        modelResult.value = frame
-        errorLLM.value = null
-      }
+      // Итоговый статус выставит результат проверки; пока модель только построена
+      currentSession.statusText = 'Модель построена'
     }
   }
 
@@ -544,22 +359,27 @@ async function askLLM(sessionId: number | null) {
         Accept: 'application/x-ndjson',
         Authorization: `Bearer ${authStore.token}`,
       },
-      body: JSON.stringify({ Prompt: requirements.value }),
+      body: JSON.stringify({
+        Prompt: currentSession.requirements,
+        PreviousText: '',
+        AutoCorrect: true,
+      }),
       signal: controller.signal,
     })
 
     if (response.status === 401) {
       authStore.logout()
       router.push('/login')
-      throw new Error('Сессия истекла, войдите снова')
+      throw new HttpError(401)
     }
 
     if (!response.ok) {
-      throw new Error(`Ошибка сервера: ${response.status}`)
+      const body = await response.text().catch(() => '')
+      throw new HttpError(response.status, body.trim().slice(0, 300))
     }
 
     if (!response.body) {
-      throw new Error('Нет тела ответа')
+      throw new EmptyResponseError()
     }
 
     const reader = response.body.getReader()
@@ -586,34 +406,62 @@ async function askLLM(sessionId: number | null) {
           console.error('Ошибка парсинга:', e)
         }
       }
+
+      // После терминальной ошибки данных больше не будет — закрываем поток сами,
+      // иначе спиннер висит, пока сервер не оборвёт соединение
+      if (finished) {
+        await reader.cancel().catch(() => {})
+        break
+      }
     }
 
-    buffer += decoder.decode()
+    if (!finished) {
+      buffer += decoder.decode()
 
-    if (buffer.trim()) {
-      try {
-        const frame: ResponseFrame = JSON.parse(buffer)
-        handleFrame(frame)
-      } catch (e) {
-        console.error('Ошибка парсинга:', e)
+      if (buffer.trim()) {
+        try {
+          const frame: ResponseFrame = JSON.parse(buffer)
+          handleFrame(frame)
+        } catch (e) {
+          console.error('Ошибка парсинга:', e)
+        }
       }
     }
 
     if (!receivedModel && !receivedError) {
-      throw new Error('Backend не вернул модель')
+      throw new EmptyResponseError()
+    }
+
+    // Проверка не запускалась (например, оркестратор не прислал её результат), но модель есть
+    if (
+      receivedModel &&
+      !currentSession.errorInfo &&
+      !currentSession.checkerResult &&
+      currentSession.status === 'warning'
+    ) {
+      currentSession.status = 'success'
+      currentSession.statusText = 'Модель построена'
     }
   } catch (error: unknown) {
-    if (error instanceof Error && error.name !== 'AbortError') {
+    if (error instanceof Error && error.name === 'AbortError') {
+      // Отмена нашим же новым запросом или удалением диалога молчит; остановка пользователем — нет
+      if (userStopped.delete(sessionId)) {
+        currentSession.status = 'warning'
+        currentSession.statusText = 'Остановлено'
+        currentSession.errorInfo = STOPPED_INFO
+      }
+    } else {
       console.error('Ошибка:', error)
+      const info = describeRequestError(error)
 
-      currentSession.status = 'error'
-      currentSession.statusText = error.message
-      currentSession.model = null
-
-      if (activeSessionId.value === sessionId) {
-        modelResult.value = null
-        errorLLM.value = error.message
-        isEditing.value = true
+      if (receivedModel) {
+        // Часть ответа уже на экране (например, оборвалось соединение) — не стираем её
+        currentSession.explanationError = noticeText(info)
+      } else {
+        currentSession.status = info.tone === 'warning' ? 'warning' : 'error'
+        currentSession.statusText = info.title
+        currentSession.errorInfo = info
+        currentSession.model = null
       }
     }
   } finally {
@@ -623,35 +471,79 @@ async function askLLM(sessionId: number | null) {
       currentSession.orchestratorStatus = ''
     }
 
-    if (activeSessionId.value === sessionId) {
-      isLoading.value = false
-    }
-
     if (loadingSessionId.value === sessionId) {
       loadingSessionId.value = null
     }
   }
 }
 
-function edit() {
-  const currentSessionId = activeSessionId.value
-  if (currentSessionId !== null && abortControllers.has(currentSessionId)) {
-    // Обрываем запрос именно для этой сессии
-    abortControllers.get(currentSessionId)?.abort()
-    abortControllers.delete(currentSessionId)
-  }
+// Повторить последний запрос (после ошибки или остановки) без создания нового сообщения
+function retry() {
+  const session = activeSession.value
+  if (!session || session.isLoading) return
+  void askLLM(session.id)
+  scrollThreadToBottom()
+}
 
-  const session = sessions.value.find((s) => s.id === currentSessionId)
-  if (session) {
-    session.status = 'warning'
-    session.statusText = ''
-    session.isLoading = false
-    session.orchestratorStatus = ''
-  }
+function stopRequest() {
+  const id = activeSessionId.value
+  if (id === null || !activeSession.value?.isLoading) return
+  userStopped.add(id)
+  abortControllers.get(id)?.abort()
+}
 
-  isLoading.value = false
-  isEditing.value = true
-  errorLLM.value = null
+// Лента прокручивается внутри себя, поэтому после отправки опускаем её вниз — к спиннеру и ответу
+const threadRef = ref<HTMLElement | null>(null)
+function scrollThreadToBottom() {
+  nextTick(() => {
+    const el = threadRef.value
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  })
+}
+
+// Что показывать во время загрузки: уже готовые шаги и текущее действие
+const progressSteps = computed(() => {
+  const s = activeSession.value
+  if (!s?.isLoading) return []
+  const steps: string[] = []
+  if (s.model) steps.push('Модель построена')
+  if (s.checkerResult) steps.push('Проверка завершена')
+  if (s.explanation) steps.push('Объяснение готово')
+  if (s.fixedPrompt) steps.push('Исправленные требования готовы')
+  return steps
+})
+
+const loadingText = computed(() => {
+  const s = activeSession.value
+  if (!s) return ''
+  return (
+    s.orchestratorStatus || (s.model ? 'Продолжаем проверку…' : 'Строим модель по вашему тексту…')
+  )
+})
+
+const historyFallback = { error: 'Ошибка', success: 'Успешно', warning: 'Черновик' } as const
+function historyLabel(session: Session): string {
+  if (session.status === 'error') return 'Ошибка'
+  return session.statusText || historyFallback[session.status]
+}
+
+function applyFix(text: string) {
+  if (!text.trim()) return
+  requirements.value = text
+  isEditing.value = false
+  nextTick(() => {
+    autoGrow()
+    composerRef.value?.focus()
+    composerRef.value?.setSelectionRange(
+      composerRef.value.value.length,
+      composerRef.value.value.length,
+    )
+  })
+}
+
+function showFix(turn: AnalysisTurn) {
+  if (!turn.fixedPrompt) return
+  turn.showFixedPrompt = !turn.showFixedPrompt
 }
 
 function handleLogout() {
@@ -678,15 +570,6 @@ watch(storageKey, () => {
   requirements.value = ''
 })
 
-function newDialog() {
-  activeSessionId.value = null
-  requirements.value = ''
-  modelResult.value = null
-  errorLLM.value = null
-  isEditing.value = true
-  isStartDialog.value = false
-}
-
 function startDialog(): number | null {
   const value = requirements.value.trim()
   if (!value) return null
@@ -696,12 +579,13 @@ function startDialog(): number | null {
     title: value.length > 45 ? `${value.slice(0, 45)}…` : value,
     description: value.length > 85 ? `${value.slice(0, 85)}…` : value,
     requirements: value,
-    date: now.toLocaleString('ru-RU', {/* ... */}),
+    date: now.toLocaleString('ru-RU'),
     createdAt: now.toISOString(),
     status: 'warning',
     statusText: 'Черновик',
     isLoading: true,
     model: null,
+    showFixedPrompt: false,
   }
   sessions.value.unshift(session)
   activeSessionId.value = session.id
@@ -709,47 +593,105 @@ function startDialog(): number | null {
 }
 
 function handleStartDialog() {
-  let sessionId = activeSessionId.value
-
-  if (sessionId === null) {
-    sessionId = startDialog()
-  } else {
-    saveChanges()
+  if (isEditing.value) {
+    saveEdit()
+    return
   }
-
+  if (!requirements.value.trim() || activeSession.value?.isLoading) return
+  let sessionId = activeSessionId.value
+  if (sessionId === null) sessionId = startDialog()
+  else saveChanges()
   if (sessionId !== null) {
-    askLLM(sessionId)
+    requirements.value = ''
+    void askLLM(sessionId)
+    scrollThreadToBottom()
   }
 }
 
-function openSession(session: Session) {
-  modelCollapsed.value = false
-  checkerCollapsed.value = false
-  explanationCollapsed.value = false
-  activeSessionId.value = session.id
-  requirements.value = session.requirements
-  modelResult.value = session.model
-  if (session.status !== 'success') errorLLM.value = session.statusText
-  else errorLLM.value = null
-  isStartDialog.value = true
+function confirmDiscardDraft(): boolean {
+  if (isEditing.value || !requirements.value.trim()) return true
+  return window.confirm('В поле ввода есть неотправленный текст. Очистить его?')
+}
+
+function newDialog() {
+  if (!confirmDiscardDraft()) return
   isEditing.value = false
-  modelResult.value = session.model
+  activeSessionId.value = null
+  requirements.value = ''
+  isStartDialog.value = false
+}
+
+function openSession(session: Session) {
+  if (activeSessionId.value === session.id) return
+  if (!confirmDiscardDraft()) return
+  isEditing.value = false
+  activeSessionId.value = session.id
+  requirements.value = ''
+  isStartDialog.value = true
 }
 
 function saveChanges() {
   const session = sessions.value.find((s) => s.id === activeSessionId.value)
   if (!session || !requirements.value.trim()) return
   const value = requirements.value.trim()
+  const previous: AnalysisTurn = {
+    requirements: session.requirements,
+    status: session.status,
+    statusText: session.statusText,
+    model: session.model,
+    checkerResult: session.checkerResult,
+    explanation: session.explanation,
+    explanationError: session.explanationError,
+    errorInfo: session.errorInfo,
+    fixedPrompt: session.fixedPrompt,
+    showFixedPrompt: session.showFixedPrompt,
+  }
+  ;(session.previous ??= []).push(previous)
   session.requirements = value
-  session.title = value.length > 45 ? `${value.slice(0, 45)}…` : value
-  session.description = value.length > 85 ? `${value.slice(0, 85)}…` : value
+}
+
+function startEdit() {
+  const session = activeSession.value
+  if (!session || session.isLoading) return
+
+  requirements.value = session.requirements
+  isEditing.value = true
+  nextTick(() => {
+    autoGrow()
+    composerRef.value?.focus()
+    composerRef.value?.setSelectionRange(
+      composerRef.value.value.length,
+      composerRef.value.value.length,
+    )
+  })
+}
+
+function cancelEdit() {
+  isEditing.value = false
+  requirements.value = ''
+  nextTick(autoGrow)
+}
+
+function saveEdit() {
+  const session = activeSession.value
+  const value = requirements.value.trim()
+  if (!session || !value || session.isLoading) return
+  session.requirements = value
+  if (!session.previous?.length) {
+    session.title = value.length > 45 ? `${value.slice(0, 45)}…` : value
+    session.description = value.length > 85 ? `${value.slice(0, 85)}…` : value
+  }
+  isEditing.value = false
+  requirements.value = ''
+  void askLLM(session.id)
+  scrollThreadToBottom()
 }
 </script>
 
 <template>
   <div
     class="dialog-page"
-    :class="{ 'sidebar-collapsed': !sidebarOpen }"
+    :class="{ 'sidebar-collapsed': !sidebarOpen, 'chat-mode': !!activeSession }"
     @click="openMenu = null"
     @keydown.esc="((openMenu = null), (pendingDeleteId = null))"
   >
@@ -918,389 +860,154 @@ function saveChanges() {
           <h2>Здравствуйте, {{ firstName }}</h2>
 
           <p>Начните новый диалог или вернитесь к прошлой сессии.</p>
+
+          <ol class="dialog-steps">
+            <li>
+              <strong>Опишите правила</strong>
+              <span>обычным текстом: какие бывают состояния, события и ограничения</span>
+            </li>
+            <li>
+              <strong>Агент построит модель</strong>
+              <span>и проверит её формальным верификатором</span>
+            </li>
+            <li>
+              <strong>Получите разбор</strong>
+              <span>где требования противоречат друг другу и как их исправить</span>
+            </li>
+          </ol>
         </header>
 
-        <section class="new-dialog-card" :class="{ 'card-transparent': !isEditing }">
-          <label v-if="isEditing" for="dialog-requirements">
-            Новый диалог: опишите требования
-          </label>
-
-          <textarea
-            v-if="isEditing"
-            id="dialog-requirements"
-            v-model="requirements"
-            placeholder="Опишите правила системы обычным текстом..."
-          ></textarea>
-
-          <div v-else class="prompt-readonly-text">
-            {{ requirements }}
-            <div>
-              <p @click="edit()" class="edit">
-                Редактировать
+        <div v-if="activeSession" ref="threadRef" class="chat-thread">
+          <article
+            v-for="(turn, index) in [...(activeSession.previous ?? []), activeSession]"
+            :key="`${activeSession.id}-${index}`"
+            class="chat-turn"
+          >
+            <div class="chat-user-message">
+              <div class="chat-user-head">
+                <strong>Вы</strong>
+              </div>
+              <p>{{ turn.requirements }}</p>
+              <button
+                v-if="index === (activeSession.previous?.length ?? 0) && !activeSession.isLoading"
+                type="button"
+                class="chat-copy edit"
+                @click="startEdit"
+              >
                 <span class="edit-icon"></span>
-              </p>
+                Редактировать
+              </button>
             </div>
+            <AnalysisDetails
+              :turn="turn"
+              :is-last="index === (activeSession.previous?.length ?? 0)"
+              :busy="activeSession.isLoading"
+              @apply-fix="applyFix"
+              @show-fix="showFix(turn)"
+              @retry="retry"
+            />
+          </article>
+          <div
+            v-if="activeSession.isLoading"
+            class="thinking-spinner"
+            role="status"
+            aria-live="polite"
+          >
+            <div class="spinner"></div>
+            <p class="thinking-text">{{ loadingText }}</p>
+            <ul v-if="progressSteps.length" class="progress-steps">
+              <li v-for="step in progressSteps" :key="step">{{ step }}</li>
+            </ul>
+            <button type="button" class="stop-request" @click="stopRequest">Остановить</button>
           </div>
-
-          <div class="new-dialog-actions">
+        </div>
+        <section class="new-dialog-card" :class="{ 'chat-composer': activeSession }">
+          <label for="dialog-requirements" :class="{ 'sr-only': activeSession }">
+            {{
+              isEditing
+                ? 'Редактирование последнего запроса'
+                : activeSession
+                  ? 'Новая версия требований'
+                  : 'Новый диалог: опишите требования'
+            }}
+          </label>
+          <div class="composer-field">
+            <textarea
+              id="dialog-requirements"
+              ref="composerRef"
+              v-model="requirements"
+              rows="1"
+              :placeholder="
+                activeSession
+                  ? isEditing
+                    ? 'Измените требования и отправьте повторно…'
+                    : 'Внесите правки и отправьте новую версию на проверку… (Ctrl+Enter)'
+                  : 'Опишите правила системы обычным текстом...'
+              "
+              @keydown.ctrl.enter.prevent="handleStartDialog"
+            ></textarea>
+            <button
+              v-if="activeSession && isEditing"
+              type="button"
+              class="composer-cancel"
+              @click="cancelEdit"
+            >
+              Отмена
+            </button>
+            <button
+              v-if="activeSession"
+              type="button"
+              class="composer-send"
+              aria-label="Отправить на проверку"
+              :title="
+                isEditing ? 'Отправить заново (Ctrl+Enter)' : 'Отправить на проверку (Ctrl+Enter)'
+              "
+              :disabled="!requirements.trim() || activeSession.isLoading"
+              @click="handleStartDialog"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5M5 12l7-7 7 7" />
+              </svg>
+            </button>
+          </div>
+          <div v-if="!activeSession" class="new-dialog-actions">
             <button
               type="button"
-              @click="handleStartDialog"
               class="start-dialog-button"
               :disabled="!requirements.trim()"
-              v-if="isEditing"
+              @click="handleStartDialog"
             >
-              {{ activeSessionId === null ? 'Начать диалог' : 'Сохранить изменения' }}
+              Начать диалог
             </button>
           </div>
         </section>
-        <div
-          v-if="sessions.find((s) => s.id === activeSessionId)?.isLoading"
-          class="thinking-spinner"
-        >
-          <div class="spinner"></div>
-          <p class="thinking-text">Я очень стараюсь. Подождите минутку))</p>
-          <p v-if="activeSession?.orchestratorStatus" class="thinking-text">
-            {{ activeSession.orchestratorStatus }}
-          </p>
-        </div>
-        <p
-          v-if="
-            activeSessionId && sessions.find((s) => s.id === activeSessionId)?.status === 'error'
-          "
-          class="error-content"
-        >
-          {{ errorLLM }}
-        </p>
 
-        <div v-if="modelResult" class="result-content">
-          <div class="result-sections-wrapper">
-            <!-- Панель: модель, построенная LLM -->
-            <section class="result-panel">
-              <button
-                type="button"
-                class="result-panel-header"
-                :aria-expanded="!modelCollapsed"
-                @click="modelCollapsed = !modelCollapsed"
-              >
-                <span class="result-panel-title">Модель (LLM)</span>
-                <span class="result-panel-meta">
-                  Переменных: {{ modelResult.Definitions.length }} · Переходов:
-                  {{ modelResult.Transitions.length }} · Свойств:
-                  {{ modelResult.Properties.length }}
-                </span>
-                <span class="result-panel-chevron" :class="{ collapsed: modelCollapsed }"></span>
-              </button>
-
-              <div v-show="!modelCollapsed" class="result-panel-body">
-                <!-- 1. Переменные состояния (Definitions) -->
-                <section class="result-section">
-                  <h3 class="result-section-title">Переменные состояния</h3>
-
-                  <div class="behaviour-table">
-                    <div class="behaviour-table-header">
-                      <div>Переменная</div>
-                      <div>Тип</div>
-                      <div>Допустимые значения</div>
-                    </div>
-
-                    <div
-                      v-for="def in modelResult.Definitions"
-                      :key="def.VariableName"
-                      class="behaviour-table-row"
-                    >
-                      <div class="behaviour-var-name">{{ def.VariableName }}</div>
-                      <div class="behaviour-var-type">
-                        <span class="type-badge" :class="'type-' + def.VariableType.toLowerCase()">
-                          {{ def.VariableType }}
-                        </span>
-                      </div>
-                      <div class="behaviour-var-values">
-                        <template v-if="def.VariableType === 'Enum'">
-                          <span v-for="val in def.EnumValues" :key="val" class="value-badge">{{
-                            val
-                          }}</span>
-                        </template>
-                        <template v-else-if="def.VariableType === 'Integer'">
-                          <span class="value-badge"
-                            >{{ def.IntegerMin }} — {{ def.IntegerMax }}</span
-                          >
-                        </template>
-                        <template v-else>
-                          <span class="value-badge">true, false</span>
-                        </template>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                <!-- 2. Начальное состояние (InitialStates) -->
-                <section class="result-section">
-                  <h3 class="result-section-title">Начальное состояние</h3>
-                  <div class="initial-state-card">
-                    <div
-                      v-for="init in modelResult.InitialStates"
-                      :key="init.ReferencedVariableName"
-                      class="initial-state-item"
-                    >
-                      <span class="init-var-name">{{ init.ReferencedVariableName }}</span>
-                      <span class="init-eq">=</span>
-                      <span class="init-val">{{ formatValue(init.Value) }}</span>
-                    </div>
-                  </div>
-                </section>
-
-                <!-- 3. Свойства (Properties) -->
-                <section v-if="modelResult" class="result-section">
-                  <h3 class="result-section-title">Проверяемые свойства</h3>
-                  <div class="properties-list">
-                    <div
-                      v-for="(prop, index) in modelResult?.Properties"
-                      :key="index"
-                      class="property-card"
-                    >
-                      <!-- Бейдж типа свойства -->
-                      <div class="property-header">
-                        <span
-                          class="property-badge"
-                          :class="'prop-' + prop.PropertyType.toLowerCase()"
-                        >
-                          {{ formatPropertyName(prop.PropertyType) }}
-                        </span>
-                      </div>
-
-                      <!-- Сама формула (Guard) -->
-                      <div class="property-guard">
-                        <code>{{ formatExpression(prop.Guard) }}</code>
-                      </div>
-                      <ExpressionTree
-                        v-if="prop.Guard?.Rpn?.length"
-                        :node="buildExpressionTree(prop.Guard.Rpn)"
-                      />
-                    </div>
-                  </div>
-                </section>
-
-                <!-- 3. Переходы (Transitions) -->
-                <section class="result-section">
-                  <h3 class="result-section-title">Переходы (События)</h3>
-
-                  <div class="transitions-grid">
-                    <div
-                      v-for="transition in modelResult.Transitions"
-                      :key="transition.Name"
-                      class="transition-card"
-                    >
-                      <div class="transition-header">
-                        <span class="transition-name">{{ transition.Name }}</span>
-                      </div>
-
-                      <div class="transition-body">
-                        <div class="transition-row">
-                          <span class="transition-label">Условие (Guard):</span>
-                          <code class="transition-code">
-                            {{ formatExpression(transition.Guard, 'Всегда') }}
-                          </code>
-                          <ExpressionTree
-                            v-if="transition.Guard?.Rpn?.length"
-                            :node="buildExpressionTree(transition.Guard.Rpn)"
-                          />
-                        </div>
-
-                        <div class="transition-row">
-                          <span class="transition-label">Эффекты:</span>
-                          <div class="transition-effects">
-                            <span
-                              v-for="effect in transition.Effects"
-                              :key="effect.ReferencedVariableName"
-                              class="effect-badge"
-                            >
-                              {{ effect.ReferencedVariableName }} := {{ formatValue(effect.Value) }}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              </div>
-            </section>
-
-            <!-- Панель: результат проверки Model Checker -->
-            <section v-if="checkerResult" class="result-panel">
-              <button
-                type="button"
-                class="result-panel-header"
-                :aria-expanded="!checkerCollapsed"
-                @click="checkerCollapsed = !checkerCollapsed"
-              >
-                <span class="result-panel-title">Проверка модели (Model Checker)</span>
-                <span class="result-panel-aside">
-                  <span
-                    v-if="checkerResult.status !== 'CHECK_COMPLETED'"
-                    class="checker-badge warning"
-                  >
-                    Не завершена
-                  </span>
-                  <span v-if="checkerCounts.holds" class="checker-badge success">
-                    Выполняется: {{ checkerCounts.holds }}
-                  </span>
-                  <span v-if="checkerCounts.violated" class="checker-badge error">
-                    Нарушено: {{ checkerCounts.violated }}
-                  </span>
-                  <span v-if="checkerCounts.other" class="checker-badge warning">
-                    Не проверено: {{ checkerCounts.other }}
-                  </span>
-                  <span
-                    class="result-panel-chevron"
-                    :class="{ collapsed: checkerCollapsed }"
-                  ></span>
-                </span>
-              </button>
-
-              <div v-show="!checkerCollapsed" class="result-panel-body">
-                <div class="checker-summary">
-                  <span
-                    class="checker-badge"
-                    :class="checkerResult.status === 'CHECK_COMPLETED' ? 'success' : 'warning'"
-                  >
-                    {{
-                      checkerResult.status === 'CHECK_COMPLETED'
-                        ? 'Проверка завершена'
-                        : 'Проверка не завершена'
-                    }}
-                  </span>
-                  <span v-if="checkerResult.engine" class="checker-engine">
-                    Движок: {{ checkerResult.engine }}
-                  </span>
-                </div>
-                <p v-if="checkerResult.error" class="error-content">{{ checkerResult.error }}</p>
-
-                <div class="properties-list checker-results">
-                  <div
-                    v-for="(res, index) in checkerResult.results ?? []"
-                    :key="`${res.property_id}-${index}`"
-                    class="property-card"
-                  >
-                    <div class="property-header">
-                      <span
-                        class="property-badge"
-                        :class="'prop-' + normalizePropertyType(res.property_type)"
-                      >
-                        {{ checkerPropertyNames[res.property_type] ?? res.property_type }}
-                      </span>
-                      <span class="checker-badge" :class="propertyStatusClasses[res.status]">
-                        {{ propertyStatusTexts[res.status] ?? res.status }}
-                      </span>
-                    </div>
-
-                    <div v-if="propertyFormula(res, index)" class="property-guard">
-                      <code>{{ propertyFormula(res, index) }}</code>
-                    </div>
-                    <!-- <p class="checker-id">ID: {{ res.property_id }}</p> -->
-                    <p v-if="res.error" class="error-content">{{ res.error }}</p>
-
-                    <div
-                      v-for="item in tracesOf(res)"
-                      :key="item.kind"
-                      class="checker-trace"
-                      :class="'trace-' + item.kind"
-                    >
-                      <div class="checker-trace-title">
-                        <span>{{ item.title }}</span>
-                        <span class="trace-count">Шагов: {{ item.rows.length }}</span>
-                      </div>
-                      <p class="trace-hint">Подсвечены переменные, изменившиеся на этом шаге</p>
-
-                      <ol class="trace-timeline">
-                        <li
-                          v-for="(row, i) in item.rows"
-                          :key="row.step.number"
-                          class="trace-step"
-                          :class="{ 'is-last': i === item.rows.length - 1 }"
-                        >
-                          <span class="trace-marker">{{ row.step.number }}</span>
-                          <div class="trace-card">
-                            <div class="trace-card-head">
-                              <span v-if="row.step.transition" class="trace-transition">
-                                {{ row.step.transition }}
-                              </span>
-                              <span v-else class="trace-transition trace-initial">
-                                Начальное состояние
-                              </span>
-                              <span v-if="i === item.rows.length - 1" class="trace-flag">
-                                {{
-                                  item.kind === 'counterexample' ? 'Нарушение' : 'Цель достигнута'
-                                }}
-                              </span>
-                            </div>
-                            <div class="trace-vars">
-                              <span
-                                v-for="v in row.vars"
-                                :key="v.name"
-                                class="trace-var"
-                                :class="{ changed: v.changed }"
-                              >
-                                <span class="trace-var-name">{{ v.name }}</span>
-                                <span class="trace-var-eq">=</span>
-                                <template v-if="v.prev !== undefined">
-                                  <span class="trace-var-prev">{{ v.prev }}</span>
-                                  <span class="trace-var-arrow">→</span>
-                                </template>
-                                <span class="trace-var-value">{{ v.value }}</span>
-                              </span>
-                            </div>
-                          </div>
-                        </li>
-                      </ol>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <!-- Панель: объяснение результатов от LLM -->
-            <section v-if="explanation || explanationError" class="result-panel">
-              <button
-                type="button"
-                class="result-panel-header"
-                :aria-expanded="!explanationCollapsed"
-                @click="explanationCollapsed = !explanationCollapsed"
-              >
-                <span class="result-panel-title">Объяснение результатов (LLM)</span>
-                <span class="result-panel-aside">
-                  <span v-if="explanation?.hints.length" class="checker-badge success">
-                    Рекомендаций: {{ explanation.hints.length }}
-                  </span>
-                  <span v-if="explanationError" class="checker-badge error">Ошибка</span>
-                  <span
-                    class="result-panel-chevron"
-                    :class="{ collapsed: explanationCollapsed }"
-                  ></span>
-                </span>
-              </button>
-
-              <div v-show="!explanationCollapsed" class="result-panel-body">
-                <p v-if="explanationError" class="error-content">{{ explanationError }}</p>
-
-                <div v-if="explanation?.review" class="explanation-card">
-                  <h4 class="explanation-heading">Что показала проверка</h4>
-                  <p class="explanation-review">{{ explanation.review }}</p>
-                </div>
-
-                <div v-if="explanation?.hints.length" class="explanation-card">
-                  <h4 class="explanation-heading">Рекомендации</h4>
-                  <ol class="explanation-hints">
-                    <li v-for="(hint, i) in explanation.hints" :key="i">
-                      <span class="hint-number">{{ i + 1 }}</span>
-                      <span class="hint-text">{{ hint }}</span>
-                    </li>
-                  </ol>
-                </div>
-              </div>
-            </section>
+        <!-- Примеры для знакомства с интерфейсом -->
+        <section v-if="!activeSession" class="examples">
+          <h3 class="examples-title">Не знаете, с чего начать? Попробуйте пример</h3>
+          <div class="examples-grid">
+            <button
+              v-for="example in EXAMPLE_PROMPTS"
+              :key="example.id"
+              type="button"
+              class="example-card"
+              @click="applyFix(example.text)"
+            >
+              <span class="example-tag">{{ example.tag }}</span>
+              <strong class="example-title">{{ example.title }}</strong>
+              <span class="example-text">{{ example.text }}</span>
+              <span class="example-action">Подставить в поле ввода →</span>
+            </button>
           </div>
-        </div>
+        </section>
 
         <section v-if="!isStartDialog" class="session-history">
           <h3>История сессий</h3>
@@ -1315,7 +1022,7 @@ function saveChanges() {
               </span>
 
               <span class="history-status" :class="session.status">
-                {{ { error: 'Ошибка', success: 'Успешно', warning: 'Черновик' }[session.status] }}
+                {{ historyLabel(session) }}
               </span>
               <button type="button" class="open-session-button" @click="openSession(session)">
                 Открыть
