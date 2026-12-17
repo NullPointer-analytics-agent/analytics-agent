@@ -170,7 +170,11 @@ export interface FixedPromptDto {
 }
 
 export function isFixedPromptDto(frame: unknown): frame is FixedPromptDto {
-  return (frame as { type?: string })?.type === 'fixed_prompt_dto'
+  const f = frame as Partial<FixedPromptDto>
+  return (
+    f?.type === 'fixed_prompt_dto' ||
+    (typeof f?.FixedPrompt === 'string' && typeof f?.Comment === 'string')
+  )
 }
 
 export interface AnalysisResult {
@@ -185,5 +189,9 @@ export interface AnalysisResult {
 }
 
 export function isAnalysisResult(frame: unknown): frame is AnalysisResult {
-  return (frame as { type?: string })?.type === 'analysis_result'
+  const f = frame as Partial<AnalysisResult>
+  return (
+    f?.type === 'analysis_result' ||
+    (typeof f?.text === 'string' && typeof f?.verified === 'boolean')
+  )
 }

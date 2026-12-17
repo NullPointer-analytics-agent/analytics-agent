@@ -1,5 +1,15 @@
 import type { ParsedBehaviourModelDto, CheckerResult } from '@/api/behaviour'
 
+export interface ErrorInfo {
+  tone: 'error' | 'warning'
+  title: string
+  hint?: string
+  reason?: string
+  details?: string
+  retryable?: boolean
+  suggestExample?: boolean
+}
+
 export interface Session {
   previous?: AnalysisTurn[]
   id: number
@@ -16,6 +26,7 @@ export interface Session {
   checkerResult?: CheckerResult
   explanation?: { review: string; hints: string[] }
   explanationError?: string
+  errorInfo?: ErrorInfo
   fixedPrompt?: {
     text: string
     comment: string
@@ -35,6 +46,7 @@ export type AnalysisTurn = Pick<
   | 'checkerResult'
   | 'explanation'
   | 'explanationError'
+  | 'errorInfo'
   | 'fixedPrompt'
   | 'showFixedPrompt'
 >

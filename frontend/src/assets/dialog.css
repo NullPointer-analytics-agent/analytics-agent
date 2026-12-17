@@ -1541,78 +1541,8 @@
 }
 
 /* ---------- Редактирование последнего сообщения ---------- */
-.chat-copy.edit {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: #97a69f;
-  font-size: 14px;
-  font-weight: 600;
-}
-.chat-copy.edit:hover {
-  color: #0f806d;
-}
-.chat-user-message.editing {
-  align-self: stretch;
-  max-width: 100%;
-}
-.chat-edit-textarea {
-  display: block;
-  width: 100%;
-  min-height: 90px;
-  margin: 10px 0;
-  padding: 12px 14px;
-  resize: vertical;
-  border: 1px solid #cbd5ce;
-  border-radius: 11px;
-  outline: none;
-  background: #ffffff;
-  color: #19231f;
-  font-family: inherit;
-  font-size: 16px;
-  line-height: 1.5;
-}
-.chat-edit-textarea:focus {
-  border-color: #0f806d;
-  box-shadow: 0 0 0 3px rgba(15, 128, 109, 0.12);
-}
-.chat-edit-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-.chat-edit-cancel,
-.chat-edit-save {
-  min-height: 38px;
-  padding: 0 16px;
-  border-radius: 10px;
-  font-family: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-.chat-edit-cancel {
-  border: 1px solid #cbd5ce;
-  background: #ffffff;
-  color: #19231f;
-}
-.chat-edit-save {
-  border: 0;
-  background: #0f806d;
-  color: #ffffff;
-}
-.chat-edit-save:hover:not(:disabled) {
-  background: #0b6c5c;
-}
-.chat-edit-save:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 
 /* ---------- Исправленные требования (ответ этапа 3) ---------- */
-.fixed-prompt-card {
-  border-left: 4px solid #0f806d;
-  background-color: #f7fcfa;
-}
 .fixed-prompt-comment {
   margin: 12px 0 0;
   color: #52615a;
@@ -1789,4 +1719,330 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* =====================================================================
+   Улучшения интерфейса: ошибки, прогресс, примеры, дерево условий
+   ===================================================================== */
+
+/* ---------- Уведомления в ответе (ошибки и предупреждения) ---------- */
+.answer-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid;
+  border-radius: 12px;
+}
+.answer-notice.error {
+  border-color: #f0c4ba;
+  background-color: #fdf0ed;
+  color: #7f2a1b;
+}
+.answer-notice.warning {
+  border-color: #efd99a;
+  background-color: #fff8e6;
+  color: #6b4e00;
+}
+.answer-notice-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.answer-notice-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.answer-notice-reason {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.65);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.answer-notice-reason span {
+  font-weight: 600;
+}
+.answer-notice-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  opacity: 0.85;
+}
+.answer-notice-details pre {
+  margin: 8px 0 0;
+  padding: 10px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.65);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.answer-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.answer-notice-label {
+  font-size: 13px;
+}
+.notice-button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  background-color: #ffffff;
+  color: inherit;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notice-button:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.7);
+}
+.notice-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- Загрузка: шаги и остановка ---------- */
+.chat-thread .thinking-spinner {
+  padding: 24px 0 8px;
+}
+.progress-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #52615a;
+  font-size: 14px;
+}
+.progress-steps li::before {
+  content: '✓';
+  display: inline-block;
+  width: 18px;
+  color: #0f806d;
+  font-weight: 700;
+}
+.stop-request {
+  min-height: 34px;
+  padding: 0 16px;
+  border: 1px solid #cbd5ce;
+  border-radius: 17px;
+  background-color: #ffffff;
+  color: #52615a;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.stop-request:hover {
+  background-color: #f4f6f3;
+}
+
+/* ---------- Сообщение пользователя ---------- */
+.chat-user-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.version-badge {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background-color: #ffffff;
+  color: #52615a;
+  font-size: 12px;
+}
+
+/* ---------- Пояснения внутри панелей ---------- */
+.panel-lead {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid #cbd5ce;
+  color: #52615a;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.fixed-prompt-success {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background-color: #e2f3ed;
+  color: #076b5b;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* ---------- Дерево условия: сворачиваемый блок ---------- */
+.tree-details {
+  border: 1px dashed #cbd5ce;
+  border-radius: 10px;
+  background-color: #fbfcfb;
+}
+.tree-details > summary {
+  padding: 8px 12px;
+  color: #0f806d;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tree-details[open] > summary {
+  border-bottom: 1px dashed #cbd5ce;
+}
+.tree-scroll {
+  display: flex;
+  padding: 16px 12px;
+  overflow-x: auto;
+}
+.tree-scroll > * {
+  margin: 0 auto; /* центр, а если дерево шире экрана — прокрутка без обрезки слева */
+}
+.tree-legend {
+  margin: 0;
+  padding: 0 12px 10px;
+  color: #697670;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---------- Стартовый экран: как это работает и примеры ---------- */
+.dialog-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.dialog-steps li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 2px 38px;
+  color: #697670;
+  font-size: 14px;
+  line-height: 1.45;
+  counter-increment: step;
+}
+.dialog-steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background-color: #e2f3ed;
+  color: #076b5b;
+  font-size: 14px;
+  font-weight: 700;
+}
+.dialog-steps strong {
+  color: #19231f;
+  font-size: 15px;
+}
+
+.examples {
+  margin-top: 28px;
+}
+.examples-title {
+  margin: 0 0 12px;
+  color: #19231f;
+  font-size: 16px;
+  font-weight: 700;
+}
+.examples-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.example-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid #d5ded8;
+  border-radius: 14px;
+  background-color: #ffffff;
+  color: #19231f;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.example-card:hover {
+  border-color: #0f806d;
+  box-shadow: 0 2px 10px rgba(15, 128, 109, 0.12);
+}
+.example-card:focus-visible {
+  outline: 2px solid #0f806d;
+  outline-offset: 2px;
+}
+.example-tag {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background-color: #e2f3ed;
+  color: #076b5b;
+  font-size: 12px;
+}
+.example-title {
+  font-size: 16px;
+}
+.example-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #697670;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+.example-action {
+  margin-top: auto;
+  padding-top: 4px;
+  color: #0f806d;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 800px) {
+  .dialog-steps,
+  .examples-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fixed-prompt-unchanged {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background-color: #f1f5f9;
+  color: #475569;
+  font-size: 14px;
+  font-style: italic;
+}
+
+.dialog-page.chat-mode .chat-user-message .chat-copy.edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #52615a; /* было #97a69f — повысили контраст на мятном фоне */
+  font-size: 14px;
+  font-weight: 600;
 }

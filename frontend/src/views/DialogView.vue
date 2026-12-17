@@ -21,6 +21,17 @@ const router = useRouter()
 
 import type { Session, AnalysisTurn } from '@/components/chat/types'
 import AnalysisDetails from '@/components/chat/AnalysisDetails.vue'
+import { EXAMPLE_PROMPTS } from '@/components/chat/examples'
+import {
+  EmptyResponseError,
+  HttpError,
+  STOPPED_INFO,
+  describeRequestError,
+  describeServiceError,
+  describeStageError,
+  lateStageNotice,
+  noticeText,
+} from '@/components/chat/errors'
 
 const storageKey = computed(() => `analytics-agent-sessions-${authStore.user?.id ?? 'guest'}`)
 function loadSessions(): Session[] {
@@ -38,7 +49,23 @@ function loadSessions(): Session[] {
               typeof item.createdAt === 'string' &&
               typeof item.title === 'string',
           )
-          .map((item) => ({ ...item, isLoading: false, orchestratorStatus: '' }))
+          .map((item) => {
+            const interrupted = item.statusText === 'Проверяется'
+            return {
+              ...item,
+              isLoading: false,
+              orchestratorStatus: '',
+              statusText: interrupted ? 'Не завершено' : item.statusText,
+              errorInfo: interrupted
+                ? {
+                    tone: 'warning' as const,
+                    title: 'Проверка была прервана',
+                    hint: 'Страница была закрыта или обновлена до завершения ответа. Нажмите «Повторить запрос».',
+                    retryable: true,
+                  }
+                : item.errorInfo,
+            }
+          })
       : []
   } catch {
     return []
@@ -83,6 +110,7 @@ function confirmDelete() {
 }
 
 const abortControllers = new Map<number | null, AbortController>()
+const userStopped = new Set<number | null>() // запросы, которые пользователь остановил сам
 
 const isStartDialog = ref(false)
 
@@ -138,15 +166,6 @@ function orchestratorStatusText(status: string): string {
   return status in orchestratorStatusTexts ? orchestratorStatusTexts[status]! : status
 }
 
-const stageNames: Record<string, string> = {
-  llm: 'Ошибка LLM',
-  model_checker: 'Ошибка Model Checker',
-  explanation: 'Ошибка объяснения',
-  correction: 'Ошибка исправления требований',
-  property_validation: 'Ошибка проверки свойств модели',
-  orchestrator: 'Ошибка оркестратора',
-}
-
 // авторост поля ввода (только в диалоге; на стартовой карточке высота остаётся из CSS)
 const composerRef = ref<HTMLTextAreaElement | null>(null)
 const COMPOSER_MAX_HEIGHT = 220
@@ -185,31 +204,52 @@ async function askLLM(sessionId: number | null) {
   currentSession.checkerResult = undefined
   currentSession.explanation = undefined
   currentSession.explanationError = undefined
+  currentSession.errorInfo = undefined
   currentSession.fixedPrompt = undefined
   currentSession.showFixedPrompt = false
 
   let receivedModel = false
   let receivedError = false
+  let finished = false // пришла терминальная ошибка: ждать больше нечего, даже если сервер не закрыл поток
+
+  // Исправленный текст — главный результат, поэтому при первом получении раскрываем панель
+  function storeFixedPrompt(next: NonNullable<Session['fixedPrompt']>) {
+    const hadText = !!currentSession.fixedPrompt?.text?.trim()
+    currentSession.fixedPrompt = next
+    if (!hadText && next.text?.trim()) currentSession.showFixedPrompt = true
+  }
 
   function handleFrame(frame: ResponseFrame) {
     if (isFixedPromptDto(frame)) {
-      currentSession.fixedPrompt = {
+      storeFixedPrompt({
         ...currentSession.fixedPrompt,
         text: frame.FixedPrompt,
         comment: frame.Comment,
-      }
+      })
       return
     }
 
     if (isAnalysisResult(frame)) {
-      if (frame.corrected || currentSession.fixedPrompt) {
-        currentSession.fixedPrompt = {
-          text: frame.text || currentSession.fixedPrompt?.text || '',
+      const hasFix =
+        frame.corrected === true ||
+        (typeof frame.comment === 'string' && frame.comment.trim() !== '') ||
+        !!currentSession.fixedPrompt
+
+      if (hasFix) {
+        // Уже полученный fixedPrompt.text приоритетнее frame.text:
+        // analysis_result с corrected: true может нести исходный текст, если Corrected == null
+        const nextText =
+          currentSession.fixedPrompt?.text?.trim() ||
+          (frame.corrected && frame.text?.trim()) ||
+          frame.text?.trim() ||
+          ''
+        storeFixedPrompt({
+          text: nextText,
           comment: frame.comment ?? currentSession.fixedPrompt?.comment ?? '',
           verified: frame.verified,
           checkerResult: frame.verification ?? undefined,
           model: frame.model ?? undefined,
-        }
+        })
       }
       return
     }
@@ -222,6 +262,22 @@ async function askLLM(sessionId: number | null) {
     if (isModelCheckerResult(frame)) {
       // PROPERTY_VIOLATED и CHECK_INCOMPLETE — это результат проверки, а не ошибка сервера
       currentSession.checkerResult = frame.result
+
+      // Итоговый статус диалога: «Успешно» только если нарушений нет и проверка завершена
+      const results = frame.result.results ?? []
+      if (results.some((r) => r.status === 'PROPERTY_VIOLATED')) {
+        currentSession.status = 'warning'
+        currentSession.statusText = 'Есть нарушения'
+      } else if (
+        frame.result.status !== 'CHECK_COMPLETED' ||
+        results.some((r) => r.status === 'TIMEOUT' || r.status === 'ENGINE_ERROR')
+      ) {
+        currentSession.status = 'warning'
+        currentSession.statusText = 'Проверка не завершена'
+      } else {
+        currentSession.status = 'success'
+        currentSession.statusText = 'Требования корректны'
+      }
       return
     }
 
@@ -236,21 +292,20 @@ async function askLLM(sessionId: number | null) {
     }
 
     if (isOrchestratorError(frame)) {
-      const message = `${stageNames[frame.stage] ?? 'Ошибка оркестратора'}: ${
-        frame.message || 'Ошибка при обработке запроса'
-      }`
+      const { info, fatal } = describeStageError(frame.stage, frame.message)
+      currentSession.orchestratorStatus = ''
 
-      // Ошибка объяснения — модель и результат Model Checker остаются как есть
-      if (frame.stage === 'explanation' || frame.stage === 'correction') {
-        currentSession.explanationError = message
-        currentSession.orchestratorStatus = ''
+      // Объяснение/исправление не получились — основной результат остаётся на экране
+      if (!fatal) {
+        currentSession.explanationError = noticeText(info)
         return
       }
 
       receivedError = true
+      finished = true
       currentSession.status = 'error'
-      currentSession.statusText = message
-      currentSession.orchestratorStatus = ''
+      currentSession.statusText = info.title
+      currentSession.errorInfo = info
       if (!receivedModel) currentSession.model = null // уже полученную модель не стираем
       return
     }
@@ -264,21 +319,21 @@ async function askLLM(sessionId: number | null) {
           break
 
         default: {
-          receivedError = true
+          console.log('LLM Error:', frame.MessageType, frame.Message)
 
-          const message =
-            frame.MessageType + ': ' + (frame.Message || 'Ошибка при обработке запроса')
-          console.log('LLM Error:', message, frame.MessageType)
-
-          // Модель уже получена, значит ошибка пришла на этапе объяснения — ничего не стираем
+          // Модель уже получена, значит сбой на позднем этапе — ничего не стираем
           if (receivedModel) {
-            receivedError = false
-            currentSession.explanationError = message
+            currentSession.explanationError = lateStageNotice()
             return
           }
 
-          currentSession.status = 'error'
-          currentSession.statusText = message
+          const info = describeServiceError(frame.MessageType, frame.Message)
+          receivedError = true
+          finished = true
+          // «Это не описание системы» — не сбой сервера, поэтому не красная ошибка
+          currentSession.status = info.tone === 'warning' ? 'warning' : 'error'
+          currentSession.statusText = info.tone === 'warning' ? 'Нужно уточнить запрос' : info.title
+          currentSession.errorInfo = info
           currentSession.model = null
         }
       }
@@ -290,8 +345,8 @@ async function askLLM(sessionId: number | null) {
       receivedModel = true
 
       currentSession.model = frame
-      currentSession.status = 'success'
-      currentSession.statusText = 'Успешно'
+      // Итоговый статус выставит результат проверки; пока модель только построена
+      currentSession.statusText = 'Модель построена'
     }
   }
 
@@ -315,15 +370,16 @@ async function askLLM(sessionId: number | null) {
     if (response.status === 401) {
       authStore.logout()
       router.push('/login')
-      throw new Error('Сессия истекла, войдите снова')
+      throw new HttpError(401)
     }
 
     if (!response.ok) {
-      throw new Error(`Ошибка сервера: ${response.status}`)
+      const body = await response.text().catch(() => '')
+      throw new HttpError(response.status, body.trim().slice(0, 300))
     }
 
     if (!response.body) {
-      throw new Error('Нет тела ответа')
+      throw new EmptyResponseError()
     }
 
     const reader = response.body.getReader()
@@ -350,29 +406,63 @@ async function askLLM(sessionId: number | null) {
           console.error('Ошибка парсинга:', e)
         }
       }
+
+      // После терминальной ошибки данных больше не будет — закрываем поток сами,
+      // иначе спиннер висит, пока сервер не оборвёт соединение
+      if (finished) {
+        await reader.cancel().catch(() => {})
+        break
+      }
     }
 
-    buffer += decoder.decode()
+    if (!finished) {
+      buffer += decoder.decode()
 
-    if (buffer.trim()) {
-      try {
-        const frame: ResponseFrame = JSON.parse(buffer)
-        handleFrame(frame)
-      } catch (e) {
-        console.error('Ошибка парсинга:', e)
+      if (buffer.trim()) {
+        try {
+          const frame: ResponseFrame = JSON.parse(buffer)
+          handleFrame(frame)
+        } catch (e) {
+          console.error('Ошибка парсинга:', e)
+        }
       }
     }
 
     if (!receivedModel && !receivedError) {
-      throw new Error('Backend не вернул модель')
+      throw new EmptyResponseError()
+    }
+
+    // Проверка не запускалась (например, оркестратор не прислал её результат), но модель есть
+    if (
+      receivedModel &&
+      !currentSession.errorInfo &&
+      !currentSession.checkerResult &&
+      currentSession.status === 'warning'
+    ) {
+      currentSession.status = 'success'
+      currentSession.statusText = 'Модель построена'
     }
   } catch (error: unknown) {
-    if (error instanceof Error && error.name !== 'AbortError') {
+    if (error instanceof Error && error.name === 'AbortError') {
+      // Отмена нашим же новым запросом или удалением диалога молчит; остановка пользователем — нет
+      if (userStopped.delete(sessionId)) {
+        currentSession.status = 'warning'
+        currentSession.statusText = 'Остановлено'
+        currentSession.errorInfo = STOPPED_INFO
+      }
+    } else {
       console.error('Ошибка:', error)
+      const info = describeRequestError(error)
 
-      currentSession.status = 'error'
-      currentSession.statusText = error.message
-      if (!receivedModel) currentSession.model = null
+      if (receivedModel) {
+        // Часть ответа уже на экране (например, оборвалось соединение) — не стираем её
+        currentSession.explanationError = noticeText(info)
+      } else {
+        currentSession.status = info.tone === 'warning' ? 'warning' : 'error'
+        currentSession.statusText = info.title
+        currentSession.errorInfo = info
+        currentSession.model = null
+      }
     }
   } finally {
     if (abortControllers.get(sessionId) === controller) {
@@ -385,6 +475,56 @@ async function askLLM(sessionId: number | null) {
       loadingSessionId.value = null
     }
   }
+}
+
+// Повторить последний запрос (после ошибки или остановки) без создания нового сообщения
+function retry() {
+  const session = activeSession.value
+  if (!session || session.isLoading) return
+  void askLLM(session.id)
+  scrollThreadToBottom()
+}
+
+function stopRequest() {
+  const id = activeSessionId.value
+  if (id === null || !activeSession.value?.isLoading) return
+  userStopped.add(id)
+  abortControllers.get(id)?.abort()
+}
+
+// Лента прокручивается внутри себя, поэтому после отправки опускаем её вниз — к спиннеру и ответу
+const threadRef = ref<HTMLElement | null>(null)
+function scrollThreadToBottom() {
+  nextTick(() => {
+    const el = threadRef.value
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  })
+}
+
+// Что показывать во время загрузки: уже готовые шаги и текущее действие
+const progressSteps = computed(() => {
+  const s = activeSession.value
+  if (!s?.isLoading) return []
+  const steps: string[] = []
+  if (s.model) steps.push('Модель построена')
+  if (s.checkerResult) steps.push('Проверка завершена')
+  if (s.explanation) steps.push('Объяснение готово')
+  if (s.fixedPrompt) steps.push('Исправленные требования готовы')
+  return steps
+})
+
+const loadingText = computed(() => {
+  const s = activeSession.value
+  if (!s) return ''
+  return (
+    s.orchestratorStatus || (s.model ? 'Продолжаем проверку…' : 'Строим модель по вашему тексту…')
+  )
+})
+
+const historyFallback = { error: 'Ошибка', success: 'Успешно', warning: 'Черновик' } as const
+function historyLabel(session: Session): string {
+  if (session.status === 'error') return 'Ошибка'
+  return session.statusText || historyFallback[session.status]
 }
 
 function applyFix(text: string) {
@@ -430,13 +570,6 @@ watch(storageKey, () => {
   requirements.value = ''
 })
 
-function newDialog() {
-  isEditing.value = false
-  activeSessionId.value = null
-  requirements.value = ''
-  isStartDialog.value = false
-}
-
 function startDialog(): number | null {
   const value = requirements.value.trim()
   if (!value) return null
@@ -471,10 +604,26 @@ function handleStartDialog() {
   if (sessionId !== null) {
     requirements.value = ''
     void askLLM(sessionId)
+    scrollThreadToBottom()
   }
 }
 
+function confirmDiscardDraft(): boolean {
+  if (isEditing.value || !requirements.value.trim()) return true
+  return window.confirm('В поле ввода есть неотправленный текст. Очистить его?')
+}
+
+function newDialog() {
+  if (!confirmDiscardDraft()) return
+  isEditing.value = false
+  activeSessionId.value = null
+  requirements.value = ''
+  isStartDialog.value = false
+}
+
 function openSession(session: Session) {
+  if (activeSessionId.value === session.id) return
+  if (!confirmDiscardDraft()) return
   isEditing.value = false
   activeSessionId.value = session.id
   requirements.value = ''
@@ -493,6 +642,7 @@ function saveChanges() {
     checkerResult: session.checkerResult,
     explanation: session.explanation,
     explanationError: session.explanationError,
+    errorInfo: session.errorInfo,
     fixedPrompt: session.fixedPrompt,
     showFixedPrompt: session.showFixedPrompt,
   }
@@ -534,6 +684,7 @@ function saveEdit() {
   isEditing.value = false
   requirements.value = ''
   void askLLM(session.id)
+  scrollThreadToBottom()
 }
 </script>
 
@@ -709,16 +860,33 @@ function saveEdit() {
           <h2>Здравствуйте, {{ firstName }}</h2>
 
           <p>Начните новый диалог или вернитесь к прошлой сессии.</p>
+
+          <ol class="dialog-steps">
+            <li>
+              <strong>Опишите правила</strong>
+              <span>обычным текстом: какие бывают состояния, события и ограничения</span>
+            </li>
+            <li>
+              <strong>Агент построит модель</strong>
+              <span>и проверит её формальным верификатором</span>
+            </li>
+            <li>
+              <strong>Получите разбор</strong>
+              <span>где требования противоречат друг другу и как их исправить</span>
+            </li>
+          </ol>
         </header>
 
-        <div v-if="activeSession" class="chat-thread">
+        <div v-if="activeSession" ref="threadRef" class="chat-thread">
           <article
             v-for="(turn, index) in [...(activeSession.previous ?? []), activeSession]"
             :key="`${activeSession.id}-${index}`"
             class="chat-turn"
           >
             <div class="chat-user-message">
-              <strong>Вы</strong>
+              <div class="chat-user-head">
+                <strong>Вы</strong>
+              </div>
               <p>{{ turn.requirements }}</p>
               <button
                 v-if="index === (activeSession.previous?.length ?? 0) && !activeSession.isLoading"
@@ -730,13 +898,27 @@ function saveEdit() {
                 Редактировать
               </button>
             </div>
-            <AnalysisDetails :turn="turn" @apply-fix="applyFix" @show-fix="showFix(turn)" />
+            <AnalysisDetails
+              :turn="turn"
+              :is-last="index === (activeSession.previous?.length ?? 0)"
+              :busy="activeSession.isLoading"
+              @apply-fix="applyFix"
+              @show-fix="showFix(turn)"
+              @retry="retry"
+            />
           </article>
-          <div v-if="activeSession.isLoading" class="thinking-spinner">
+          <div
+            v-if="activeSession.isLoading"
+            class="thinking-spinner"
+            role="status"
+            aria-live="polite"
+          >
             <div class="spinner"></div>
-            <p class="thinking-text">
-              {{ activeSession.orchestratorStatus || 'Проверяем требования…' }}
-            </p>
+            <p class="thinking-text">{{ loadingText }}</p>
+            <ul v-if="progressSteps.length" class="progress-steps">
+              <li v-for="step in progressSteps" :key="step">{{ step }}</li>
+            </ul>
+            <button type="button" class="stop-request" @click="stopRequest">Остановить</button>
           </div>
         </div>
         <section class="new-dialog-card" :class="{ 'chat-composer': activeSession }">
@@ -745,7 +927,7 @@ function saveEdit() {
               isEditing
                 ? 'Редактирование последнего запроса'
                 : activeSession
-                  ? 'Исправленные требования'
+                  ? 'Новая версия требований'
                   : 'Новый диалог: опишите требования'
             }}
           </label>
@@ -759,7 +941,7 @@ function saveEdit() {
                 activeSession
                   ? isEditing
                     ? 'Измените требования и отправьте повторно…'
-                    : 'Исправленные требования… (Ctrl+Enter — отправить)'
+                    : 'Внесите правки и отправьте новую версию на проверку… (Ctrl+Enter)'
                   : 'Опишите правила системы обычным текстом...'
               "
               @keydown.ctrl.enter.prevent="handleStartDialog"
@@ -808,6 +990,25 @@ function saveEdit() {
           </div>
         </section>
 
+        <!-- Примеры для знакомства с интерфейсом -->
+        <section v-if="!activeSession" class="examples">
+          <h3 class="examples-title">Не знаете, с чего начать? Попробуйте пример</h3>
+          <div class="examples-grid">
+            <button
+              v-for="example in EXAMPLE_PROMPTS"
+              :key="example.id"
+              type="button"
+              class="example-card"
+              @click="applyFix(example.text)"
+            >
+              <span class="example-tag">{{ example.tag }}</span>
+              <strong class="example-title">{{ example.title }}</strong>
+              <span class="example-text">{{ example.text }}</span>
+              <span class="example-action">Подставить в поле ввода →</span>
+            </button>
+          </div>
+        </section>
+
         <section v-if="!isStartDialog" class="session-history">
           <h3>История сессий</h3>
           <div v-if="filteredSessions.length > 0" class="history-table">
@@ -821,7 +1022,7 @@ function saveEdit() {
               </span>
 
               <span class="history-status" :class="session.status">
-                {{ { error: 'Ошибка', success: 'Успешно', warning: 'Черновик' }[session.status] }}
+                {{ historyLabel(session) }}
               </span>
               <button type="button" class="open-session-button" @click="openSession(session)">
                 Открыть
