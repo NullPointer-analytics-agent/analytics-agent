@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 )
 
@@ -117,10 +118,9 @@ func (a *Analyzer) AnalyzeWithRefinement(
 		}
 	}
 	if err := ValidateProperties(original.Model, model); err != nil {
-		return result, &AnalysisError{
-			Stage: "property_validation",
-			Err:   err,
-		}
+		log.Printf("Correction rejected: %v", err)
+		result.Verified = false
+		return result, nil
 	}
 	verification, err := a.checker.Check(ctx, model)
 	if err != nil {
