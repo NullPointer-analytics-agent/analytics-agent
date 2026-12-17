@@ -75,10 +75,14 @@ export interface MessageDto {
   Message: string | null
 }
 
-// --- Кадры оркестратора (контракт от бэкенда) ---
 export interface OrchestratorStatus {
   type: 'orchestrator_status'
-  status: 'ModelCheckerWorking' | 'LLMWritingExplanation' | 'Finished'
+  status:
+    | 'ModelCheckerWorking'
+    | 'LLMWritingExplanation'
+    | 'LLMCorrectingText'
+    | 'RecheckingModel'
+    | 'Finished'
 }
 
 export interface Step {
@@ -114,11 +118,11 @@ export interface ModelCheckerResult {
 
 export interface OrchestratorError {
   type: 'orchestrator_error'
-  stage: 'llm' | 'model_checker' | 'explanation'
+  stage:
+    'llm' | 'model_checker' | 'explanation' | 'correction' | 'property_validation' | 'orchestrator'
   message: string
 }
 
-// Итоговое объяснение результатов проверки (контракт с C# согласовывается, см. handleFrame)
 export interface ExplanationResponseDto {
   type: 'explanation_response_dto'
   Review: string
@@ -132,6 +136,8 @@ export type ResponseFrame =
   | ModelCheckerResult
   | OrchestratorError
   | ExplanationResponseDto
+  | FixedPromptDto
+  | AnalysisResult
 
 export function isMessageDto(frame: ResponseFrame): frame is MessageDto {
   return frame.type === 'message_dto'
@@ -155,4 +161,29 @@ export function isOrchestratorError(frame: ResponseFrame): frame is Orchestrator
 
 export function isExplanationResponse(frame: ResponseFrame): frame is ExplanationResponseDto {
   return frame.type === 'explanation_response_dto'
+}
+
+export interface FixedPromptDto {
+  type: 'fixed_prompt_dto'
+  FixedPrompt: string
+  Comment: string
+}
+
+export function isFixedPromptDto(frame: unknown): frame is FixedPromptDto {
+  return (frame as { type?: string })?.type === 'fixed_prompt_dto'
+}
+
+export interface AnalysisResult {
+  type: 'analysis_result'
+  text: string
+  model: ParsedBehaviourModelDto | null
+  verification: CheckerResult | null
+  explanation: ExplanationResponseDto | null
+  comment?: string
+  verified: boolean
+  corrected: boolean
+}
+
+export function isAnalysisResult(frame: unknown): frame is AnalysisResult {
+  return (frame as { type?: string })?.type === 'analysis_result'
 }

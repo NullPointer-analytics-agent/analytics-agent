@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { API_BASE_URL } from '@/api'
 import {
@@ -9,6 +9,8 @@ import {
   isModelCheckerResult,
   isOrchestratorError,
   isExplanationResponse,
+  isFixedPromptDto,
+  isAnalysisResult,
   type ResponseFrame,
 } from '@/api/behaviour'
 import { useRouter } from 'vue-router'
@@ -46,6 +48,7 @@ const sessions = ref<Session[]>(loadSessions())
 const sidebarOpen = ref(true)
 const searchQuery = ref('')
 const requirements = ref('')
+const isEditing = ref(false)
 
 if (authStore.isAuthenticated) {
   requirements.value = sessionStorage.getItem('analytics-agent-pending-requirements') ?? ''
@@ -82,7 +85,6 @@ function confirmDelete() {
 const abortControllers = new Map<number | null, AbortController>()
 
 const isStartDialog = ref(false)
-
 
 const activeSession = computed(() => sessions.value.find((s) => s.id === activeSessionId.value))
 const userName = computed(() => authStore.user?.name || 'Имя Фамилия')
@@ -124,10 +126,11 @@ const earlierSessions = computed(() =>
   filteredSessions.value.filter((s) => groupFor(s) === 'earlier'),
 )
 
-// --- Оркестратор и Model Checker ---
 const orchestratorStatusTexts: Record<string, string> = {
   ModelCheckerWorking: 'Модель проверяется в Model Checker…',
   LLMWritingExplanation: 'LLM формулирует объяснение результатов…',
+  LLMCorrectingText: 'LLM исправляет требования…',
+  RecheckingModel: 'Повторная проверка модели…',
   Finished: '',
 }
 
@@ -139,7 +142,26 @@ const stageNames: Record<string, string> = {
   llm: 'Ошибка LLM',
   model_checker: 'Ошибка Model Checker',
   explanation: 'Ошибка объяснения',
+  correction: 'Ошибка исправления требований',
+  property_validation: 'Ошибка проверки свойств модели',
+  orchestrator: 'Ошибка оркестратора',
 }
+
+// авторост поля ввода (только в диалоге; на стартовой карточке высота остаётся из CSS)
+const composerRef = ref<HTMLTextAreaElement | null>(null)
+const COMPOSER_MAX_HEIGHT = 220
+function autoGrow() {
+  const el = composerRef.value
+  if (!el) return
+  if (!activeSession.value) {
+    el.style.height = ''
+    return
+  }
+  el.style.height = 'auto'
+  const borders = el.offsetHeight - el.clientHeight
+  el.style.height = `${Math.min(el.scrollHeight + borders, COMPOSER_MAX_HEIGHT)}px`
+}
+watch([requirements, activeSessionId], () => nextTick(autoGrow))
 
 async function askLLM(sessionId: number | null) {
   const session = sessions.value.find((s) => s.id === sessionId)
@@ -163,11 +185,35 @@ async function askLLM(sessionId: number | null) {
   currentSession.checkerResult = undefined
   currentSession.explanation = undefined
   currentSession.explanationError = undefined
+  currentSession.fixedPrompt = undefined
+  currentSession.showFixedPrompt = false
 
   let receivedModel = false
   let receivedError = false
 
   function handleFrame(frame: ResponseFrame) {
+    if (isFixedPromptDto(frame)) {
+      currentSession.fixedPrompt = {
+        ...currentSession.fixedPrompt,
+        text: frame.FixedPrompt,
+        comment: frame.Comment,
+      }
+      return
+    }
+
+    if (isAnalysisResult(frame)) {
+      if (frame.corrected || currentSession.fixedPrompt) {
+        currentSession.fixedPrompt = {
+          text: frame.text || currentSession.fixedPrompt?.text || '',
+          comment: frame.comment ?? currentSession.fixedPrompt?.comment ?? '',
+          verified: frame.verified,
+          checkerResult: frame.verification ?? undefined,
+          model: frame.model ?? undefined,
+        }
+      }
+      return
+    }
+
     if (isOrchestratorStatus(frame)) {
       currentSession.orchestratorStatus = orchestratorStatusText(frame.status)
       return
@@ -195,7 +241,7 @@ async function askLLM(sessionId: number | null) {
       }`
 
       // Ошибка объяснения — модель и результат Model Checker остаются как есть
-      if (frame.stage === 'explanation') {
+      if (frame.stage === 'explanation' || frame.stage === 'correction') {
         currentSession.explanationError = message
         currentSession.orchestratorStatus = ''
         return
@@ -258,7 +304,11 @@ async function askLLM(sessionId: number | null) {
         Accept: 'application/x-ndjson',
         Authorization: `Bearer ${authStore.token}`,
       },
-      body: JSON.stringify({ Prompt: currentSession.requirements }),
+      body: JSON.stringify({
+        Prompt: currentSession.requirements,
+        PreviousText: '',
+        AutoCorrect: true,
+      }),
       signal: controller.signal,
     })
 
@@ -337,6 +387,25 @@ async function askLLM(sessionId: number | null) {
   }
 }
 
+function applyFix(text: string) {
+  if (!text.trim()) return
+  requirements.value = text
+  isEditing.value = false
+  nextTick(() => {
+    autoGrow()
+    composerRef.value?.focus()
+    composerRef.value?.setSelectionRange(
+      composerRef.value.value.length,
+      composerRef.value.value.length,
+    )
+  })
+}
+
+function showFix(turn: AnalysisTurn) {
+  if (!turn.fixedPrompt) return
+  turn.showFixedPrompt = !turn.showFixedPrompt
+}
+
 function handleLogout() {
   authStore.logout()
   router.push('/login')
@@ -362,6 +431,7 @@ watch(storageKey, () => {
 })
 
 function newDialog() {
+  isEditing.value = false
   activeSessionId.value = null
   requirements.value = ''
   isStartDialog.value = false
@@ -382,6 +452,7 @@ function startDialog(): number | null {
     statusText: 'Черновик',
     isLoading: true,
     model: null,
+    showFixedPrompt: false,
   }
   sessions.value.unshift(session)
   activeSessionId.value = session.id
@@ -389,6 +460,10 @@ function startDialog(): number | null {
 }
 
 function handleStartDialog() {
+  if (isEditing.value) {
+    saveEdit()
+    return
+  }
   if (!requirements.value.trim() || activeSession.value?.isLoading) return
   let sessionId = activeSessionId.value
   if (sessionId === null) sessionId = startDialog()
@@ -400,6 +475,7 @@ function handleStartDialog() {
 }
 
 function openSession(session: Session) {
+  isEditing.value = false
   activeSessionId.value = session.id
   requirements.value = ''
   isStartDialog.value = true
@@ -417,16 +493,54 @@ function saveChanges() {
     checkerResult: session.checkerResult,
     explanation: session.explanation,
     explanationError: session.explanationError,
+    fixedPrompt: session.fixedPrompt,
+    showFixedPrompt: session.showFixedPrompt,
   }
   ;(session.previous ??= []).push(previous)
   session.requirements = value
+}
+
+function startEdit() {
+  const session = activeSession.value
+  if (!session || session.isLoading) return
+
+  requirements.value = session.requirements
+  isEditing.value = true
+  nextTick(() => {
+    autoGrow()
+    composerRef.value?.focus()
+    composerRef.value?.setSelectionRange(
+      composerRef.value.value.length,
+      composerRef.value.value.length,
+    )
+  })
+}
+
+function cancelEdit() {
+  isEditing.value = false
+  requirements.value = ''
+  nextTick(autoGrow)
+}
+
+function saveEdit() {
+  const session = activeSession.value
+  const value = requirements.value.trim()
+  if (!session || !value || session.isLoading) return
+  session.requirements = value
+  if (!session.previous?.length) {
+    session.title = value.length > 45 ? `${value.slice(0, 45)}…` : value
+    session.description = value.length > 85 ? `${value.slice(0, 85)}…` : value
+  }
+  isEditing.value = false
+  requirements.value = ''
+  void askLLM(session.id)
 }
 </script>
 
 <template>
   <div
     class="dialog-page"
-    :class="{ 'sidebar-collapsed': !sidebarOpen }"
+    :class="{ 'sidebar-collapsed': !sidebarOpen, 'chat-mode': !!activeSession }"
     @click="openMenu = null"
     @keydown.esc="((openMenu = null), (pendingDeleteId = null))"
   >
@@ -598,18 +712,100 @@ function saveChanges() {
         </header>
 
         <div v-if="activeSession" class="chat-thread">
-          <article v-for="(turn, index) in [...(activeSession.previous ?? []), activeSession]" :key="`${activeSession.id}-${index}`" class="chat-turn">
-            <div class="chat-user-message"><strong>Вы</strong><p>{{ turn.requirements }}</p><button type="button" class="chat-copy" @click="requirements = turn.requirements">Использовать для исправления</button></div>
-            <AnalysisDetails :turn="turn" />
+          <article
+            v-for="(turn, index) in [...(activeSession.previous ?? []), activeSession]"
+            :key="`${activeSession.id}-${index}`"
+            class="chat-turn"
+          >
+            <div class="chat-user-message">
+              <strong>Вы</strong>
+              <p>{{ turn.requirements }}</p>
+              <button
+                v-if="index === (activeSession.previous?.length ?? 0) && !activeSession.isLoading"
+                type="button"
+                class="chat-copy edit"
+                @click="startEdit"
+              >
+                <span class="edit-icon"></span>
+                Редактировать
+              </button>
+            </div>
+            <AnalysisDetails :turn="turn" @apply-fix="applyFix" @show-fix="showFix(turn)" />
           </article>
           <div v-if="activeSession.isLoading" class="thinking-spinner">
-            <div class="spinner"></div><p class="thinking-text">{{ activeSession.orchestratorStatus || 'Проверяем требования…' }}</p>
+            <div class="spinner"></div>
+            <p class="thinking-text">
+              {{ activeSession.orchestratorStatus || 'Проверяем требования…' }}
+            </p>
           </div>
         </div>
         <section class="new-dialog-card" :class="{ 'chat-composer': activeSession }">
-          <label for="dialog-requirements">{{ activeSession ? 'Исправленные требования' : 'Новый диалог: опишите требования' }}</label>
-          <textarea id="dialog-requirements" v-model="requirements" placeholder="Опишите правила системы обычным текстом..." @keydown.ctrl.enter.prevent="handleStartDialog"></textarea>
-          <div class="new-dialog-actions"><button type="button" class="start-dialog-button" :disabled="!requirements.trim() || activeSession?.isLoading" @click="handleStartDialog">{{ activeSession ? 'Отправить на проверку' : 'Начать диалог' }}</button></div>
+          <label for="dialog-requirements" :class="{ 'sr-only': activeSession }">
+            {{
+              isEditing
+                ? 'Редактирование последнего запроса'
+                : activeSession
+                  ? 'Исправленные требования'
+                  : 'Новый диалог: опишите требования'
+            }}
+          </label>
+          <div class="composer-field">
+            <textarea
+              id="dialog-requirements"
+              ref="composerRef"
+              v-model="requirements"
+              rows="1"
+              :placeholder="
+                activeSession
+                  ? isEditing
+                    ? 'Измените требования и отправьте повторно…'
+                    : 'Исправленные требования… (Ctrl+Enter — отправить)'
+                  : 'Опишите правила системы обычным текстом...'
+              "
+              @keydown.ctrl.enter.prevent="handleStartDialog"
+            ></textarea>
+            <button
+              v-if="activeSession && isEditing"
+              type="button"
+              class="composer-cancel"
+              @click="cancelEdit"
+            >
+              Отмена
+            </button>
+            <button
+              v-if="activeSession"
+              type="button"
+              class="composer-send"
+              aria-label="Отправить на проверку"
+              :title="
+                isEditing ? 'Отправить заново (Ctrl+Enter)' : 'Отправить на проверку (Ctrl+Enter)'
+              "
+              :disabled="!requirements.trim() || activeSession.isLoading"
+              @click="handleStartDialog"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5M5 12l7-7 7 7" />
+              </svg>
+            </button>
+          </div>
+          <div v-if="!activeSession" class="new-dialog-actions">
+            <button
+              type="button"
+              class="start-dialog-button"
+              :disabled="!requirements.trim()"
+              @click="handleStartDialog"
+            >
+              Начать диалог
+            </button>
+          </div>
         </section>
 
         <section v-if="!isStartDialog" class="session-history">

@@ -60,7 +60,9 @@ function checkRequirements() {
           <div class="form-bottom">
             <p class="form-hint">Чтобы сохранять диалоги, войдите в аккаунт</p>
 
-            <button type="submit" class="check-button" :disabled="!requirements.trim()">Проверить требования</button>
+            <button type="submit" class="check-button" :disabled="!requirements.trim()">
+              Проверить требования
+            </button>
           </div>
         </form>
       </section>
@@ -336,7 +338,6 @@ function checkRequirements() {
   .logo {
     font-size: 17px;
   }
-
 
   .header-actions {
     gap: 6px;

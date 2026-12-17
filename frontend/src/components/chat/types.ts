@@ -16,6 +16,25 @@ export interface Session {
   checkerResult?: CheckerResult
   explanation?: { review: string; hints: string[] }
   explanationError?: string
+  fixedPrompt?: {
+    text: string
+    comment: string
+    verified?: boolean
+    checkerResult?: CheckerResult
+    model?: ParsedBehaviourModelDto | null
+  }
+  showFixedPrompt?: boolean
 }
 
-export type AnalysisTurn = Pick<Session, 'requirements' | 'status' | 'statusText' | 'model' | 'checkerResult' | 'explanation' | 'explanationError'>
+export type AnalysisTurn = Pick<
+  Session,
+  | 'requirements'
+  | 'status'
+  | 'statusText'
+  | 'model'
+  | 'checkerResult'
+  | 'explanation'
+  | 'explanationError'
+  | 'fixedPrompt'
+  | 'showFixedPrompt'
+>
