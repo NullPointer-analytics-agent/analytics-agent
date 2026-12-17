@@ -281,14 +281,32 @@ func TestCorrectionRemovedProperty(t *testing.T) {
 
 	analyzer := NewAnalyzer(llm, checker)
 
-	_, err := analyzer.AnalyzeWithRefinement(
+	result, err := analyzer.AnalyzeWithRefinement(
 		context.Background(),
 		"Original text",
 		refiner,
 		ignoreFrame,
 	)
 
-	checkErrorStage(t, err, "property_validation")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result == nil {
+		t.Fatal("result is missing")
+	}
+
+	if result.Verified {
+		t.Fatal("invalid correction cannot be verified")
+	}
+
+	if result.Corrected != nil {
+		t.Fatal("invalid correction was accepted")
+	}
+
+	if result.Original == nil || !result.Original.HasViolation {
+		t.Fatal("original violation was lost")
+	}
 
 	if checker.calls != 1 {
 		t.Fatal("invalid correction was checked")
