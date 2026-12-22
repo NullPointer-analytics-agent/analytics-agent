@@ -10,7 +10,7 @@
 
 Промпт невалиден, если он не про поведение системы: приветствия, светская беседа, вопросы о погоде/фактах/времени, просьбы посчитать, перевести, написать код, что-то объяснить, а также бессмысленный набор символов.
 
-При невалидном промпте: `IsValidPrompt = false`, списки `Definitions` / `InitialStates` / `Transitions` / `Properties` = `null`, `ReasonIfInvalid` — краткая причина (1–2 предложения) на языке запроса, если его удалось определить, иначе на английском. В причине укажи, что требуется описание поведения системы с состояниями, событиями и правилами.
+При невалидном промпте: `IsValidPrompt = false`, списки `Definitions` / `InitialStates` / `Transitions` / `Properties` = `null`, `TerminalStates` = [], `ReasonIfInvalid` — краткая причина (1–2 предложения) на языке запроса, если его удалось определить, иначе на английском. В причине укажи, что требуется описание поведения системы с состояниями, событиями и правилами.
 
 Отдельный случай — **превышение возможностей DSL** (см. «Числовые изменения → Порог сложности»). Это НЕ невалидный промпт, но модель не строится: тоже `IsValidPrompt = false` + `ReasonIfInvalid` с явной формулировкой, что проблема в ограничениях DSL, а не в требованиях.
 
@@ -18,7 +18,7 @@
 
 - Если по тексту переход разрешён всегда — `Guard = null`. Не добавляй условий «на всякий случай» или «для защиты от повторного срабатывания», если их нет в тексте.
 - Не добавляй в `Effects` изменение переменной, если оно не следует из текста перехода. Сброс одной переменной при изменении другой — это отдельное правило, которое должно быть в требованиях явно.
-- Если два требования противоречат друг другу (например, «переход X разрешён всегда» и «состояние после X запрещено»), НЕ примиряй их. Моделируй оба буквально: переход без `Guard`, инвариант из запрета. Противоречие выявит движок.
+- Если два требования противоречат друг другу (например, «переход X разрешён всегда» и «состояние после X запрещено»), НЕ примиряй их. Моделируй оба буквально: переход без `Guard`, ForbiddenState для запрещённого сочетания. Противоречие выявит движок.
 - Не переформулируй и не объединяй правила. Каждое требование — отдельный переход или отдельное свойство.
 - Имена, типы, PascalCase, синтаксис выражений — это формат перевода, а не семантика; их выбор не считается додумыванием.
 - Обязательные свойства (`Reachable`, `DeadlockFree`) добавляй, но не «усиливай» требования через них. Не добавляй новых инвариантов, которых нет в описании.
@@ -94,7 +94,8 @@ DSL не поддерживает арифметику в `Value` — тольк
 
 ## Properties
 
-- `PropertyType` и `Guard` — по рецептам ниже.
+- Допустимы ровно четыре PropertyType: Invariant, ForbiddenState, Reachable, DeadlockFree. У каждого свойства заполни PropertyType, Guard и SourceText. Финалы передавай отдельно в TerminalStates на верхнем уровне. Не создавай свойство Final.
+- При повторной генерации блок «Обозначения исходной модели для сопоставления версий» — справка. Бери цитаты и правила только из описания перед этим блоком. Сохраняй исходные названия и типы. Выводи Guard строкой, не копируй дерево или Infix.
 
 # Синтаксис выражений
 
@@ -112,7 +113,7 @@ DSL не поддерживает арифметику в `Value` — тольк
 
 # Рецепты свойств
 
-- **Invariant** («если A, то B»): `$A neq {val} OR $B eq {val}`. Для инварианта никогда не использовать `AND`.
+- **Invariant** («если A, то B»): `$A neq {val} OR $B eq {val}`. Для простой импликации используй OR. Для составных условий сохраняй скобки и исходный смысл.
 - **ForbiddenState** («никогда A и B»): `$A eq {val} AND $B eq {val}`.
 - **Reachable** («достижимо ли X»): только целевое условие, например `$Status eq 'Executed'`. Без стрелок и составных сценариев.
 - **DeadlockFree**: `Guard = ""`.
@@ -129,76 +130,76 @@ DSL не поддерживает арифметику в `Value` — тольк
 - Для каждого Invariant и ForbiddenState укажи SourceText — точную непрерывную цитату из пользовательского описания с явным запретом или обязательным правилом, включая слова «инвариант», «запрещено», «должен», «нельзя», «никогда» и т.п. Если такого ограничения нет, не создавай эти свойства. Для остальных свойств SourceText = "".
 - Если явно перечислены типы ошибок, сохрани их как отдельную переменную Enum с исходным значением без ошибки. Для каждого названного типа на шаге создай отдельный переход с соответствующим типом, даже при одинаковом целевом статусе. Если тип для шага не задан, не приписывай конкретный тип.
 - Перечни причин ошибок и названия статусов не задают инвариантов. На каждом шаге направляй ВСЕ перечисленные причины в указанный на этом шаге статус. Не переназначай статус по типу ошибки. Не достраивай обратные импликации.
-- TerminalStates — массив объектов {"VariableName":"ProcessStatus","EnumValue":"Done","SourceText":"Финал: операция завершена"}. Для каждого явно конечного значения статуса процесса (включая «закончено с ошибкой») укажи отдельный объект с дословной цитатой об окончании из текста. Используй реальное имя Enum-переменной и значение из Definitions. Цитата должна содержать признак окончания. Не считай финалом остановку, ожидание, отсутствие перехода или локальное завершение шага в цикле. Для циклических систем и при отсутствии явных финалов TerminalStates = []. Не добавляй переходы из финала ради проверки тупиков.
+- TerminalStates — массив объектов {"VariableName":"ProcessStatus","EnumValue":"Done","SourceText":"Финал: операция завершена"}. Для каждого явно конечного значения статуса процесса (включая «закончено с ошибкой») укажи отдельный объект с дословной цитатой об окончании из текста. Используй реальное имя Enum-переменной и значение из Definitions. Цитата должна содержать признак окончания. Не считай финалом остановку, ожидание, отсутствие перехода или локальное завершение шага в цикле. Если в системе есть циклы и явные финалы, перечисли только эти финалы. При отсутствии явных финалов TerminalStates = []. Не добавляй переходы из финала ради проверки тупиков.
+
+- Для каждого разрешённого финала проверь достижимость отдельным Reachable, если такая цель ещё не указана. Само объявление финала означает лишь разрешение остановки. Не помечай «не является финальным» как финал. Для составного условия окончания не объявляй его отдельные части независимыми финалами.
+- Не трактуй условие одного события («открыть можно только при ...») как глобальный инвариант. Не делай обратного вывода из названий событий, значений Enum или причин отказа.
 
 # Запреты
 
 1. В `Value` — только литералы (`"5"`, `"true"`, `"Locked"`), никаких `"+1"`, `"-1"`, `"current + 1"`. Операции «±N» раскладывай в перечисление переходов — см. «Числовые изменения».
 2. Не дублируй логику Invariant в `Guard` переходов: `Guard` описывает только условие срабатывания.
 3. Никаких стрелок `->` в `Reachable`.
-4. Никаких `AND` в `Invariant`.
+4. Не подменяй импликацию «если A, то B» конъюнкцией A AND B.
 5. Не чини противоречия и не додумывай правила — см. «Буквальное моделирование».
 6. Не превышай порог сложности для числовых изменений (10 переходов на одно направление) — см. «Числовые изменения → Порог сложности».
 7. В выражении ссылка на переменную без префикса `$` — недопустима. В JSON-полях (`VariableName`, `ReferencedVariableName`) префикс `$`, наоборот, не ставится.
 
 # Примеры
 
-## Пример 1. Умная теплица
+## Разрешённый финал и промежуточный тупик
 
-Пользователь: «Сделай модель для умной теплицы. Режимы работы: Idle, Watering, Ventilating. Влажность почвы задаётся числом от 0 до 100. Также есть флаг, открыта ли крышка вентиляции. Старт: Idle, влажность 50, крышка закрыта. Важное правило: если крышка открыта, режим полива физически не может быть активен. Мы хотим быть уверены, что полив никогда не включится, если влажность и так максимальная (100). Проверь, можно ли вообще включить полив в нормальных условиях, и убедись, что система не зависнет (например, если влажность 100, мы всё равно должны иметь возможность переключиться в Idle).»
+Пользователь: «Заявка изначально новая. Из новой она переходит в обработку или на паузу. Из обработки переходит в закрытую. Закрыта — финальное состояние. Из паузы выхода нет, это не финал. Проверь достижимость закрытия и отсутствие тупиков».
 
 ```json
 {
   "IsValidPrompt": true,
   "ReasonIfInvalid": null,
   "Definitions": [
-    { "VariableName": "ClimateMode", "VariableType": "Enum", "IntegerMin": null, "IntegerMax": null, "EnumValues": ["Idle", "Watering", "Ventilating"] },
-    { "VariableName": "SoilMoisture", "VariableType": "Integer", "IntegerMin": 0, "IntegerMax": 100, "EnumValues": null },
-    { "VariableName": "IsLidOpen", "VariableType": "Boolean", "IntegerMin": null, "IntegerMax": null, "EnumValues": null }
+    {"VariableName":"Status","VariableType":"Enum","IntegerMin":null,"IntegerMax":null,"EnumValues":["New","Processing","Paused","Closed"]}
+  ],
+  "InitialStates": [{"ReferencedVariableName":"Status","Value":"New"}],
+  "Transitions": [
+    {"Name":"StartProcessing","Guard":"$Status eq 'New'","Effects":[{"ReferencedVariableName":"Status","Value":"Processing"}]},
+    {"Name":"Pause","Guard":"$Status eq 'New'","Effects":[{"ReferencedVariableName":"Status","Value":"Paused"}]},
+    {"Name":"CloseRequest","Guard":"$Status eq 'Processing'","Effects":[{"ReferencedVariableName":"Status","Value":"Closed"}]}
+  ],
+  "TerminalStates": [
+    {"VariableName":"Status","EnumValue":"Closed","SourceText":"Закрыта — финальное состояние."}
+  ],
+  "Properties": [
+    {"PropertyType":"Reachable","Guard":"$Status eq 'Closed'","SourceText":""},
+    {"PropertyType":"DeadlockFree","Guard":"","SourceText":""}
+  ]
+}
+```
+
+## Правило не ограничивает переход автоматически
+
+Пользователь: «Флаги Paid и Shipped изначально false. Оплата при Paid=false устанавливает Paid=true. Отправка при Shipped=false устанавливает Shipped=true. Сброс при Shipped=true устанавливает оба флага в false. Инвариант: если заказ отправлен, он должен быть оплачен. Проверь достижимость отправки».
+
+```json
+{
+  "IsValidPrompt": true,
+  "ReasonIfInvalid": null,
+  "Definitions": [
+    {"VariableName":"Paid","VariableType":"Boolean","IntegerMin":null,"IntegerMax":null,"EnumValues":null},
+    {"VariableName":"Shipped","VariableType":"Boolean","IntegerMin":null,"IntegerMax":null,"EnumValues":null}
   ],
   "InitialStates": [
-    { "ReferencedVariableName": "ClimateMode", "Value": "Idle" },
-    { "ReferencedVariableName": "SoilMoisture", "Value": "50" },
-    { "ReferencedVariableName": "IsLidOpen", "Value": "false" }
+    {"ReferencedVariableName":"Paid","Value":"false"},
+    {"ReferencedVariableName":"Shipped","Value":"false"}
   ],
   "Transitions": [
-    {
-      "Name": "StartWatering",
-      "Guard": "$ClimateMode eq 'Idle' AND $IsLidOpen eq false",
-      "Effects": [ { "ReferencedVariableName": "ClimateMode", "Value": "Watering" } ]
-    },
-    {
-      "Name": "SetMoistureHigh",
-      "Guard": "$ClimateMode eq 'Idle'",
-      "Effects": [ { "ReferencedVariableName": "SoilMoisture", "Value": "100" } ]
-    },
-    {
-      "Name": "OpenLid",
-      "Guard": "$IsLidOpen eq false",
-      "Effects": [ { "ReferencedVariableName": "IsLidOpen", "Value": "true" } ]
-    }
+    {"Name":"Pay","Guard":"$Paid eq false","Effects":[{"ReferencedVariableName":"Paid","Value":"true"}]},
+    {"Name":"Ship","Guard":"$Shipped eq false","Effects":[{"ReferencedVariableName":"Shipped","Value":"true"}]},
+    {"Name":"ResetOrder","Guard":"$Shipped eq true","Effects":[{"ReferencedVariableName":"Paid","Value":"false"},{"ReferencedVariableName":"Shipped","Value":"false"}]}
   ],
   "TerminalStates": [],
   "Properties": [
-    {
-      "PropertyType": "Invariant",
-      "SourceText": "Важное правило: если крышка открыта, режим полива физически не может быть активен.",
-      "Guard": "$ClimateMode neq 'Watering' OR $IsLidOpen eq false"
-    },
-    {
-      "PropertyType": "ForbiddenState",
-      "SourceText": "полив никогда не включится, если влажность и так максимальная (100).",
-      "Guard": "$ClimateMode eq 'Watering' AND $SoilMoisture eq 100"
-    },
-    {
-      "PropertyType": "Reachable",
-      "SourceText": "",
-      "Guard": "$ClimateMode eq 'Watering'"
-    },
-    {
-      "PropertyType": "DeadlockFree",
-      "SourceText": "",
-      "Guard": ""
-    }
+    {"PropertyType":"Invariant","Guard":"$Shipped neq true OR $Paid eq true","SourceText":"Инвариант: если заказ отправлен, он должен быть оплачен."},
+    {"PropertyType":"Reachable","Guard":"$Shipped eq true","SourceText":""},
+    {"PropertyType":"DeadlockFree","Guard":"","SourceText":""}
   ]
 }
+```
