@@ -1,11 +1,17 @@
 package dto
 
+type TerminalState struct {
+	VariableName string
+	EnumValue    string
+}
+
 type ParsedBehaviourModel struct {
-	Type          string               `json:"type"`
-	Definitions   []VariableDefinition `json:"Definitions"`
-	InitialStates []VariableState      `json:"InitialStates"`
-	Transitions   []ParsedTransition   `json:"Transitions"`
-	Properties    []ParsedProperty     `json:"Properties"`
+	TerminalStates []TerminalState
+	Type           string               `json:"type"`
+	Definitions    []VariableDefinition `json:"Definitions"`
+	InitialStates  []VariableState      `json:"InitialStates"`
+	Transitions    []ParsedTransition   `json:"Transitions"`
+	Properties     []ParsedProperty     `json:"Properties"`
 }
 
 type VariableDefinition struct {

@@ -14,11 +14,17 @@ type Variable struct {
 	Min    *int     `json:"min,omitempty"`
 	Max    *int     `json:"max,omitempty"`
 }
+type TerminalState struct {
+	VariableName string
+	EnumValue    string
+}
+
 type Model struct {
-	Variables   []Variable             `json:"variables"`
-	Initial     map[string]interface{} `json:"initial"`
-	Transitions []Transition           `json:"transitions"`
-	Properties  []Property             `json:"properties"`
+	TerminalStates []TerminalState
+	Variables      []Variable             `json:"variables"`
+	Initial        map[string]interface{} `json:"initial"`
+	Transitions    []Transition           `json:"transitions"`
+	Properties     []Property             `json:"properties"`
 }
 type Property struct {
 	ID         string     `json:"id"`
@@ -56,6 +62,18 @@ func Validate(model Model) error {
 		}
 		if err := validateVariable(variable, value); err != nil {
 			return err
+		}
+	}
+	for _, terminal := range model.TerminalStates {
+		valid := false
+		for _, variable := range model.Variables {
+			if variable.Name == terminal.VariableName && variable.Type == "enum" {
+				valid = validateVariable(variable, terminal.EnumValue) == nil
+				break
+			}
+		}
+		if !valid {
+			return fmt.Errorf("invalid terminal state: %s = %q", terminal.VariableName, terminal.EnumValue)
 		}
 	}
 	for name := range model.Initial {

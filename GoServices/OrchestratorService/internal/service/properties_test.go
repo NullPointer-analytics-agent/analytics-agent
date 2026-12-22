@@ -102,3 +102,14 @@ func TestDuplicatePropertyRemoved(t *testing.T) {
 		t.Fatal("removed duplicate was not detected")
 	}
 }
+
+func TestCorrectionCannotHideDeadlock(t *testing.T) {
+	original := json.RawMessage(`{"Properties":[{"PropertyType":"DeadlockFree"}]}`)
+	changed := json.RawMessage(`{"Properties":[{"PropertyType":"DeadlockFree"}],"TerminalStates":[{"VariableName":"Phase","EnumValue":"Stuck"}]}`)
+	if ValidateProperties(original, changed) == nil || ValidateProperties(changed, original) == nil {
+		t.Fatal("changed endpoints were accepted")
+	}
+	if err := ValidateProperties(changed, changed); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -14,6 +14,7 @@ internal class PropertiesParser (IExpressionParser expressionParser): IPropertie
         return new()
         {
             PropertyType = raw.PropertyType,
+            SourceText = raw.SourceText,
             Guard = _expressionParser.Parse(raw.Guard, definitions)
         };
     }

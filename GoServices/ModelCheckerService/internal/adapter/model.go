@@ -10,6 +10,9 @@ func ConvertModel(source dto.ParsedBehaviourModel) (validator.Model, error) {
 	model := validator.Model{
 		Initial: make(map[string]interface{}),
 	}
+	for _, terminal := range source.TerminalStates {
+		model.TerminalStates = append(model.TerminalStates, validator.TerminalState(terminal))
+	}
 	for _, definition := range source.Definitions {
 		variable, err := convertVariable(definition)
 		if err != nil {

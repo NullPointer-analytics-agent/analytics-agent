@@ -65,12 +65,21 @@ func Compile(model validator.Model) (string, error) {
 		}
 	}
 	b.WriteString("\nNext ==\n")
-	if len(model.Transitions) == 0 {
+	if len(model.Transitions) == 0 && len(model.TerminalStates) == 0 {
 		b.WriteString("    FALSE\n")
 	} else {
 		for _, t := range model.Transitions {
 			b.WriteString("    \\/ " + t.Name + "\n")
 		}
+	}
+	// Allow stuttering only at declared process endpoints. This adds no
+	// reachable state and leaves every original transition enabled.
+	for _, terminal := range model.TerminalStates {
+		value, err := valueToTLA(terminal.EnumValue)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "    \\/ (%s = %s /\\ UNCHANGED vars)\n", terminal.VariableName, value)
 	}
 	b.WriteString("\nSpec == Init /\\ [][Next]_vars\n")
 	for _, property := range model.Properties {
