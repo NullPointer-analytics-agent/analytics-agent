@@ -49,7 +49,7 @@ export function describeServiceError(type: string, message: string | null): Erro
       return {
         tone: 'error',
         title: 'Не удалось построить модель по этому тексту',
-        hint: 'Языковая модель вернула ответ в неподходящем формате. Переформулируйте требования короче и конкретнее — тот же текст снова даст тот же результат.',
+        hint: 'Языковая модель вернула ответ в неподходящем формате. Переформулируйте требования короче и конкретнее.',
         details: text || undefined,
         retryable: false,
       }
@@ -86,6 +86,21 @@ export function describeStageError(
 ): { info: ErrorInfo; fatal: boolean } {
   const details = message.trim() || undefined
 
+  if (stage === 'llm') {
+    const match = /^(UserPromptInvalid|BehaviourModelInvalid|LlmConnectionError|UnknownException):\s*([\s\S]*)$/.exec(message)
+    if (match) return { info: describeServiceError(match[1]!, match[2] ?? ''), fatal: true }
+  }
+  if (stage === 'correction' && message.startsWith('Не удалось подтвердить сохранение')) {
+    return {
+      fatal: false,
+      info: {
+        tone: 'warning',
+        title: 'Исправление отклонено',
+        hint: 'Не удалось подтвердить, что все исходные требования сохранены. Показана исходная проверка.',
+      },
+    }
+  }
+
   switch (stage) {
     case 'llm':
       return {
@@ -93,7 +108,7 @@ export function describeStageError(
         info: {
           tone: 'error',
           title: 'Не удалось построить модель',
-          hint: 'Языковая модель не смогла обработать этот текст. Переформулируйте или упростите требования — повтор того же запроса даст тот же результат.',
+          hint: 'Языковая модель не смогла обработать этот текст. Переформулируйте или упростите требования.',
           details,
           retryable: false,
         },

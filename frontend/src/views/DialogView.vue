@@ -9,7 +9,6 @@ import {
   isModelCheckerResult,
   isOrchestratorError,
   isExplanationResponse,
-  isFixedPromptDto,
   isAnalysisResult,
   type ResponseFrame,
 } from '@/api/behaviour'
@@ -210,7 +209,7 @@ async function askLLM(sessionId: number | null) {
 
   let receivedModel = false
   let receivedError = false
-  let finished = false // пришла терминальная ошибка: ждать больше нечего, даже если сервер не закрыл поток
+  let finished = false
 
   // Исправленный текст — главный результат, поэтому при первом получении раскрываем панель
   function storeFixedPrompt(next: NonNullable<Session['fixedPrompt']>) {
@@ -220,41 +219,24 @@ async function askLLM(sessionId: number | null) {
   }
 
   function handleFrame(frame: ResponseFrame) {
-    if (isFixedPromptDto(frame)) {
-      storeFixedPrompt({
-        ...currentSession.fixedPrompt,
-        text: frame.FixedPrompt,
-        comment: frame.Comment,
-      })
-      return
-    }
-
+    // Только итоговый ответ связывает исправленный текст с повторной проверкой.
     if (isAnalysisResult(frame)) {
-      const hasFix =
-        frame.corrected === true ||
-        (typeof frame.comment === 'string' && frame.comment.trim() !== '') ||
-        !!currentSession.fixedPrompt
-
-      if (hasFix) {
-        // Уже полученный fixedPrompt.text приоритетнее frame.text:
-        // analysis_result с corrected: true может нести исходный текст, если Corrected == null
-        const nextText =
-          currentSession.fixedPrompt?.text?.trim() ||
-          (frame.corrected && frame.text?.trim()) ||
-          frame.text?.trim() ||
-          ''
+      if (frame.corrected && frame.text?.trim() && frame.verification) {
         storeFixedPrompt({
-          text: nextText,
-          comment: frame.comment ?? currentSession.fixedPrompt?.comment ?? '',
+          text: frame.text.trim(),
+          comment: frame.comment ?? '',
           verified: frame.verified,
-          checkerResult: frame.verification ?? undefined,
+          checkerResult: frame.verification,
           model: frame.model ?? undefined,
         })
+      } else if (frame.comment?.trim()) {
+        currentSession.explanationError = frame.comment
       }
       return
     }
 
     if (isOrchestratorStatus(frame)) {
+      if (frame.status === 'Finished') finished = true
       currentSession.orchestratorStatus = orchestratorStatusText(frame.status)
       return
     }
@@ -270,7 +252,7 @@ async function askLLM(sessionId: number | null) {
         currentSession.statusText = 'Есть нарушения'
       } else if (
         frame.result.status !== 'CHECK_COMPLETED' ||
-        results.some((r) => r.status === 'TIMEOUT' || r.status === 'ENGINE_ERROR')
+        !results.length || results.some((r) => r.status !== 'PROPERTY_HOLDS')
       ) {
         currentSession.status = 'warning'
         currentSession.statusText = 'Проверка не завершена'
@@ -297,13 +279,14 @@ async function askLLM(sessionId: number | null) {
 
       // Объяснение/исправление не получились — основной результат остаётся на экране
       if (!fatal) {
+        finished = true
         currentSession.explanationError = noticeText(info)
         return
       }
 
       receivedError = true
       finished = true
-      currentSession.status = 'error'
+      currentSession.status = info.tone === 'warning' ? 'warning' : 'error'
       currentSession.statusText = info.title
       currentSession.errorInfo = info
       if (!receivedModel) currentSession.model = null // уже полученную модель не стираем
@@ -407,7 +390,7 @@ async function askLLM(sessionId: number | null) {
         }
       }
 
-      // После терминальной ошибки данных больше не будет — закрываем поток сами,
+      // После завершения или ошибки данных больше не будет — закрываем поток сами,
       // иначе спиннер висит, пока сервер не оборвёт соединение
       if (finished) {
         await reader.cancel().catch(() => {})
@@ -432,15 +415,12 @@ async function askLLM(sessionId: number | null) {
       throw new EmptyResponseError()
     }
 
-    // Проверка не запускалась (например, оркестратор не прислал её результат), но модель есть
-    if (
-      receivedModel &&
-      !currentSession.errorInfo &&
-      !currentSession.checkerResult &&
-      currentSession.status === 'warning'
-    ) {
-      currentSession.status = 'success'
-      currentSession.statusText = 'Модель построена'
+    if (receivedModel && !receivedError && !currentSession.checkerResult) {
+      currentSession.status = 'warning'
+      currentSession.statusText = 'Проверка не завершена'
+    }
+    if (!finished && !receivedError) {
+      currentSession.explanationError = 'Ответ сервера оборвался. Повторите проверку.'
     }
   } catch (error: unknown) {
     if (error instanceof Error && error.name === 'AbortError') {
@@ -456,6 +436,10 @@ async function askLLM(sessionId: number | null) {
 
       if (receivedModel) {
         // Часть ответа уже на экране (например, оборвалось соединение) — не стираем её
+        if (!currentSession.checkerResult) {
+          currentSession.status = 'warning'
+          currentSession.statusText = 'Проверка не завершена'
+        }
         currentSession.explanationError = noticeText(info)
       } else {
         currentSession.status = info.tone === 'warning' ? 'warning' : 'error'

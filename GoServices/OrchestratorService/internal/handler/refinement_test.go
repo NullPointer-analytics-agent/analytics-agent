@@ -191,3 +191,55 @@ func TestHTTPRefinementNotSupported(t *testing.T) {
 		t.Fatal("incorrect error message")
 	}
 }
+
+func TestRejectedCorrectionIsNotPublished(t *testing.T) {
+	for _, failure := range []string{"changed", "incomplete", "generation"} {
+		t.Run(failure, func(t *testing.T) {
+			generated, checked := 0, 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/chat/generate":
+					generated++
+					if generated == 2 && failure == "generation" {
+						http.Error(w, "unavailable", 503)
+						return
+					}
+					property := "DeadlockFree"
+					if generated == 2 && failure == "changed" {
+						property = "Invariant"
+					}
+					fmt.Fprintf(w, `{"type":"parsed_behaviour_model_dto","Properties":[{"PropertyType":"%s"}]}`, property)
+				case "/check":
+					checked++
+					if checked > 1 {
+						fmt.Fprint(w, `{"status":"CHECK_INCOMPLETE"}`)
+						return
+					}
+					fmt.Fprint(w, `{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","status":"PROPERTY_VIOLATED"}]}`)
+				case "/api/chat/explain":
+					fmt.Fprint(w, `{"type":"explanation_response_dto","Review":"violation","Hints":[]}`)
+				case "/api/chat/fix":
+					fmt.Fprint(w, `{"type":"fixed_prompt_dto","FixedPrompt":"candidate"}`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			h := NewHandler(client.NewLLMClient(server.URL), client.NewModelCheckerClient(server.URL))
+			out := httptest.NewRecorder()
+			h.Analyze(out, httptest.NewRequest("POST", "/api/chat/", strings.NewReader(`{"Prompt":"original","AutoCorrect":true}`)))
+			body := out.Body.String()
+			if !strings.Contains(body, "PROPERTY_VIOLATED") || !strings.Contains(body, `"stage":"correction"`) || strings.Contains(body, "candidate") || strings.Contains(body, "Finished") {
+				t.Fatal(body)
+			}
+		})
+	}
+}
+
+func TestTrailingJSONRejected(t *testing.T) {
+	out := httptest.NewRecorder()
+	(&Handler{}).Analyze(out, httptest.NewRequest("POST", "/api/chat/", strings.NewReader(`{"Prompt":"test"} {}`)))
+	if out.Code != 400 {
+		t.Fatal(out.Code)
+	}
+}

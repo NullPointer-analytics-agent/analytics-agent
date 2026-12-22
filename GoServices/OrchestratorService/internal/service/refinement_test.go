@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -288,9 +289,7 @@ func TestCorrectionRemovedProperty(t *testing.T) {
 		ignoreFrame,
 	)
 
-	if err != nil {
-		t.Fatal(err)
-	}
+	checkErrorStage(t, err, "correction")
 
 	if result == nil {
 		t.Fatal("result is missing")
@@ -405,7 +404,7 @@ func TestEmptyVerificationResults(t *testing.T) {
 		`{"status":"CHECK_COMPLETED","results":[]}`,
 	)
 
-	_, err := checkVerification(raw)
+	_, err := checkVerification(testModel, raw)
 
 	if err == nil {
 		t.Fatal("empty verification results were accepted")
@@ -467,5 +466,25 @@ func TestUnchangedCorrection(t *testing.T) {
 
 	if llm.calls != 1 || checker.calls != 1 || refiner.correctCalls != 1 {
 		t.Fatal("unexpected repeated analysis")
+	}
+}
+
+func TestIncompletePropertySet(t *testing.T) {
+	model := json.RawMessage(`{"Properties":[{},{}]}`)
+	for _, raw := range []string{
+		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","status":"PROPERTY_HOLDS"}]}`,
+		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","status":"PROPERTY_HOLDS"},{"property_id":"Property1","status":"PROPERTY_HOLDS"}]}`,
+	} {
+		if _, err := checkVerification(model, json.RawMessage(raw)); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+}
+
+func TestRecheckPromptKeepsVocabularyWithoutOldTransitions(t *testing.T) {
+	raw := json.RawMessage(`{"Definitions":[{"VariableName":"MotionState"}],"Transitions":[{"Name":"OldTransition"}],"Properties":[{"PropertyType":"Invariant","Guard":{"Infix":["Moving"]}}]}`)
+	prompt := recheckPrompt("new rules", raw)
+	if !strings.HasPrefix(prompt, "new rules") || !strings.Contains(prompt, "MotionState") || !strings.Contains(prompt, "Moving") || strings.Contains(prompt, "OldTransition") {
+		t.Fatal(prompt)
 	}
 }

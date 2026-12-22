@@ -74,6 +74,16 @@ func (a *Analyzer) AnalyzeWithRefinement(
 		explanation.Review,
 		explanation.Hints,
 		func(frame json.RawMessage) error {
+			var header struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(frame, &header); err != nil {
+				return err
+			}
+			// Publish the proposed text only after validating the new model.
+			if header.Type == "fixed_prompt_dto" {
+				return nil
+			}
 			return send(frame)
 		},
 	)
@@ -106,7 +116,7 @@ func (a *Analyzer) AnalyzeWithRefinement(
 	}
 	model, err := a.llm.Generate(
 		ctx,
-		correctedText,
+		recheckPrompt(correctedText, original.Model),
 		func(frame json.RawMessage) error {
 			return nil
 		},
@@ -119,8 +129,7 @@ func (a *Analyzer) AnalyzeWithRefinement(
 	}
 	if err := ValidateProperties(original.Model, model); err != nil {
 		log.Printf("Correction rejected: %v", err)
-		result.Verified = false
-		return result, nil
+		return result, &AnalysisError{Stage: "correction", Err: fmt.Errorf("Не удалось подтвердить сохранение исходных требований: %w", err)}
 	}
 	verification, err := a.checker.Check(ctx, model)
 	if err != nil {
@@ -129,7 +138,7 @@ func (a *Analyzer) AnalyzeWithRefinement(
 			Err:   err,
 		}
 	}
-	hasViolation, err := checkVerification(verification)
+	hasViolation, err := checkVerification(model, verification)
 	if err != nil {
 		return result, &AnalysisError{
 			Stage: "model_checker",
@@ -151,6 +160,9 @@ func (a *Analyzer) AnalyzeWithRefinement(
 			Err:   err,
 		}
 	}
+	if err := send(raw); err != nil {
+		return result, err
+	}
 	result.Corrected = &AnalysisResult{
 		Text:         correctedText,
 		Model:        model,
@@ -162,7 +174,7 @@ func (a *Analyzer) AnalyzeWithRefinement(
 	return result, nil
 }
 
-func checkVerification(raw json.RawMessage) (bool, error) {
+func checkVerification(model, raw json.RawMessage) (bool, error) {
 	var result VerificationResult
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return false, err
@@ -178,8 +190,20 @@ func checkVerification(raw json.RawMessage) (bool, error) {
 			"verification has no property results",
 		)
 	}
+	var expected ModelProperties
+	if err := json.Unmarshal(model, &expected); err != nil {
+		return false, err
+	}
+	if expected.Properties != nil && len(expected.Properties) != len(result.Results) {
+		return false, fmt.Errorf("expected %d property results, got %d", len(expected.Properties), len(result.Results))
+	}
+	seen := make(map[string]bool)
 	hasViolation := false
 	for _, property := range result.Results {
+		if property.PropertyID == "" || seen[property.PropertyID] {
+			return false, fmt.Errorf("missing or duplicate property ID: %q", property.PropertyID)
+		}
+		seen[property.PropertyID] = true
 		switch property.Status {
 		case "PROPERTY_VIOLATED":
 			hasViolation = true
@@ -192,4 +216,24 @@ func checkVerification(raw json.RawMessage) (bool, error) {
 		}
 	}
 	return hasViolation, nil
+}
+
+// Keep the reference vocabulary out of the displayed text and the explanation.
+// The candidate must still pass ValidateProperties and a fresh checker run.
+func recheckPrompt(text string, original json.RawMessage) string {
+	var reference struct {
+		Definitions []json.RawMessage
+		Properties  []struct {
+			PropertyType string
+			Guard        *struct{ Infix json.RawMessage }
+		}
+	}
+	if err := json.Unmarshal(original, &reference); err != nil || len(reference.Definitions) == 0 {
+		return text
+	}
+	data, err := json.Marshal(reference)
+	if err != nil {
+		return text
+	}
+	return text + "\n\nОбозначения исходной модели для сопоставления версий (справочные данные). Сохрани имена переменных и значений Enum, типы и запись неизменённых свойств, включая Reachable. Переходы построй по описанию выше.\n" + string(data)
 }
