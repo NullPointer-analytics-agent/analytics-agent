@@ -215,7 +215,7 @@ func TestRejectedCorrectionIsNotPublished(t *testing.T) {
 						fmt.Fprint(w, `{"status":"CHECK_INCOMPLETE"}`)
 						return
 					}
-					fmt.Fprint(w, `{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","status":"PROPERTY_VIOLATED"}]}`)
+					fmt.Fprint(w, `{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","property_type":"deadlock_free","status":"PROPERTY_VIOLATED"}]}`)
 				case "/api/chat/explain":
 					fmt.Fprint(w, `{"type":"explanation_response_dto","Review":"violation","Hints":[]}`)
 				case "/api/chat/fix":

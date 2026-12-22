@@ -194,16 +194,26 @@ func checkVerification(model, raw json.RawMessage) (bool, error) {
 	if err := json.Unmarshal(model, &expected); err != nil {
 		return false, err
 	}
-	if expected.Properties != nil && len(expected.Properties) != len(result.Results) {
+	if len(expected.Properties) != len(result.Results) {
 		return false, fmt.Errorf("expected %d property results, got %d", len(expected.Properties), len(result.Results))
 	}
-	seen := make(map[string]bool)
+	// ModelChecker assigns Property1..N in the order of the supplied model.
+	types := map[string]string{"Invariant": "invariant", "ForbiddenState": "forbidden_state", "Reachable": "reachable", "DeadlockFree": "deadlock_free"}
+	pending := make(map[string]string, len(expected.Properties))
+	for i, p := range expected.Properties {
+		kind, ok := types[p.PropertyType]
+		if !ok {
+			return false, fmt.Errorf("unknown property type: %q", p.PropertyType)
+		}
+		pending[fmt.Sprintf("Property%d", i+1)] = kind
+	}
 	hasViolation := false
 	for _, property := range result.Results {
-		if property.PropertyID == "" || seen[property.PropertyID] {
-			return false, fmt.Errorf("missing or duplicate property ID: %q", property.PropertyID)
+		kind, ok := pending[property.PropertyID]
+		if !ok || property.PropertyType != kind {
+			return false, fmt.Errorf("unexpected or duplicate result: %q (%q)", property.PropertyID, property.PropertyType)
 		}
-		seen[property.PropertyID] = true
+		delete(pending, property.PropertyID)
 		switch property.Status {
 		case "PROPERTY_VIOLATED":
 			hasViolation = true

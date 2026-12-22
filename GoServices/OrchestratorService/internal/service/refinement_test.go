@@ -470,10 +470,10 @@ func TestUnchangedCorrection(t *testing.T) {
 }
 
 func TestIncompletePropertySet(t *testing.T) {
-	model := json.RawMessage(`{"Properties":[{},{}]}`)
+	model := json.RawMessage(`{"Properties":[{"PropertyType":"Invariant"},{"PropertyType":"Invariant"}]}`)
 	for _, raw := range []string{
-		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","status":"PROPERTY_HOLDS"}]}`,
-		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","status":"PROPERTY_HOLDS"},{"property_id":"Property1","status":"PROPERTY_HOLDS"}]}`,
+		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","property_type":"invariant","status":"PROPERTY_HOLDS"}]}`,
+		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","property_type":"invariant","status":"PROPERTY_HOLDS"},{"property_id":"Property1","property_type":"invariant","status":"PROPERTY_HOLDS"}]}`,
 	} {
 		if _, err := checkVerification(model, json.RawMessage(raw)); err == nil {
 			t.Fatalf("accepted %s", raw)
@@ -486,5 +486,25 @@ func TestRecheckPromptKeepsVocabularyWithoutOldTransitions(t *testing.T) {
 	prompt := recheckPrompt("new rules", raw)
 	if !strings.HasPrefix(prompt, "new rules") || !strings.Contains(prompt, "MotionState") || !strings.Contains(prompt, "Moving") || strings.Contains(prompt, "OldTransition") {
 		t.Fatal(prompt)
+	}
+}
+
+func TestVerificationMatchesModel(t *testing.T) {
+	for _, raw := range []string{
+		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property2","property_type":"deadlock_free","status":"PROPERTY_HOLDS"}]}`,
+		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","property_type":"invariant","status":"PROPERTY_HOLDS"}]}`,
+		`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property1","status":"PROPERTY_HOLDS"}]}`,
+	} {
+		if _, err := checkVerification(testModel, json.RawMessage(raw)); err == nil {
+			t.Fatal(raw)
+		}
+	}
+	if _, err := checkVerification(json.RawMessage(`{}`), testHolds); err == nil {
+		t.Fatal("accepted results for missing properties")
+	}
+	model := json.RawMessage(`{"Properties":[{"PropertyType":"ForbiddenState"},{"PropertyType":"Reachable"}]}`)
+	raw := json.RawMessage(`{"status":"CHECK_COMPLETED","results":[{"property_id":"Property2","property_type":"reachable","status":"PROPERTY_HOLDS"},{"property_id":"Property1","property_type":"forbidden_state","status":"PROPERTY_VIOLATED"}]}`)
+	if violated, err := checkVerification(model, raw); err != nil || !violated {
+		t.Fatal(violated, err)
 	}
 }

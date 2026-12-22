@@ -14,7 +14,7 @@ func TestAnalyzeWithExplanation(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/chat/generate":
 			w.Write([]byte(`{"type":"message_dto","MessageType":"RequestStarted"}` + "\n"))
-			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[]}` + "\n"))
+			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[],"Properties":[{"PropertyType":"Invariant"}]}` + "\n"))
 		case "/api/chat/explain":
 			var request client.ExplanationRequest
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -72,7 +72,7 @@ func TestExplanationError(t *testing.T) {
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/chat/generate":
-			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[]}` + "\n"))
+			w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[],"Properties":[{"PropertyType":"Invariant"}]}` + "\n"))
 		case "/api/chat/explain":
 			w.WriteHeader(http.StatusInternalServerError)
 		default:
@@ -110,7 +110,7 @@ func TestIncompleteVerification(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[]}` + "\n"))
+		w.Write([]byte(`{"type":"parsed_behaviour_model_dto","Definitions":[],"Properties":[{"PropertyType":"Invariant"}]}` + "\n"))
 	}))
 	defer llm.Close()
 
