@@ -274,6 +274,11 @@
   color: #047857;
 }
 
+.prop-reachableterminal {
+  background-color: #ecfeff;
+  color: #0e7490;
+}
+
 .prop-deadlockfree {
   background-color: #f5f3ff;
   color: #6d28d9;
