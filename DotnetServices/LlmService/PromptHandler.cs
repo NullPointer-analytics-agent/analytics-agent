@@ -129,9 +129,7 @@ public class PromptHandler (
                 {
                     throw new PromptInvalidException(behaviourModel.ReasonIfInvalid ?? "Unknown reason");
                 }
-                ModelEvidence.Validate(behaviourModel, userPrompt);
                 ParsedBehaviourModelDto parsedModel = _behaviourModelMapper.Map(behaviourModel);
-                parsedModel.TerminalStates = behaviourModel.TerminalStates;
                 yield return parsedModel;
             }
             else

@@ -10,7 +10,7 @@
 
 Промпт невалиден, если он не про поведение системы: приветствия, светская беседа, вопросы о погоде/фактах/времени, просьбы посчитать, перевести, написать код, что-то объяснить, а также бессмысленный набор символов.
 
-При невалидном промпте: `IsValidPrompt = false`, списки `Definitions` / `InitialStates` / `Transitions` / `Properties` = `null`, `TerminalStates` = [], `ReasonIfInvalid` — краткая причина (1–2 предложения) на языке запроса, если его удалось определить, иначе на английском. В причине укажи, что требуется описание поведения системы с состояниями, событиями и правилами.
+При невалидном промпте: `IsValidPrompt = false`, списки `Definitions` / `InitialStates` / `Transitions` / `Properties` = `null`, `ReasonIfInvalid` — краткая причина (1–2 предложения) на языке запроса, если его удалось определить, иначе на английском. В причине укажи, что требуется описание поведения системы с состояниями, событиями и правилами.
 
 Отдельный случай — **превышение возможностей DSL** (см. «Числовые изменения → Порог сложности»). Это НЕ невалидный промпт, но модель не строится: тоже `IsValidPrompt = false` + `ReasonIfInvalid` с явной формулировкой, что проблема в ограничениях DSL, а не в требованиях.
 
@@ -94,7 +94,8 @@ DSL не поддерживает арифметику в `Value` — тольк
 
 ## Properties
 
-- Допустимы ровно четыре PropertyType: Invariant, ForbiddenState, Reachable, DeadlockFree. У каждого свойства заполни PropertyType, Guard и SourceText. Финалы передавай отдельно в TerminalStates на верхнем уровне. Не создавай свойство Final.
+- Допустимы ровно пять PropertyType: `Invariant`, `ForbiddenState`, `Reachable`, `DeadlockFree`, `TerminalState`. У каждого свойства заполни `PropertyType`, `Guard` и `SourceText`.
+- `TerminalState` объявляет разрешённую остановку: состояние, в котором выполнен `Guard`, считается финальным. Это не запрет переходов и не «починка» тупика — модель по-прежнему буквальна.
 - При повторной генерации блок «Обозначения исходной модели для сопоставления версий» — справка. Бери цитаты и правила только из описания перед этим блоком. Сохраняй исходные названия и типы. Выводи Guard строкой, не копируй дерево или Infix.
 
 # Синтаксис выражений
@@ -117,6 +118,7 @@ DSL не поддерживает арифметику в `Value` — тольк
 - **ForbiddenState** («никогда A и B»): `$A eq {val} AND $B eq {val}`.
 - **Reachable** («достижимо ли X»): только целевое условие, например `$Status eq 'Executed'`. Без стрелок и составных сценариев.
 - **DeadlockFree**: `Guard = ""`.
+- **TerminalState**: `Guard` — условие финальности, например `$Status eq 'Closed'` или `$IsFinished eq true` или `$Progress eq 100`. Полная поддержка Boolean, Integer и Enum. Для составного условия окончания используй один `TerminalState` с составным `Guard`, а не несколько свойств.
 
 # Обязательные свойства
 
@@ -124,15 +126,25 @@ DSL не поддерживает арифметику в `Value` — тольк
 - `DeadlockFree` с пустым `Guard` — независимо от того, просил ли пользователь.
 - `Reachable` для ключевых целевых состояний, даже если не названы явно (рабочий режим, выход из аварии и т.п.).
 - `Invariant` и `ForbiddenState` — по явным правилам безопасности из описания.
+- `TerminalState` — для каждого явно конечного значения статуса процесса (включая «закончено с ошибкой»), если такое окончание явно следует из текста.
+
+## Правила для TerminalState
+
+- `SourceText` обязателен и должен содержать дословную цитату с признаком окончания из текста.
+- Не считай финалом: остановку, ожидание, отсутствие перехода, локальное завершение шага в цикле.
+- Если в системе есть циклы и явные финалы — перечисляй только эти финалы.
+- При отсутствии явных финалов не создавай `TerminalState`.
+- Не добавляй переходы из финала ради проверки тупиков.
+- Само объявление `TerminalState` означает лишь разрешение остановки; не помечай «не является финальным» как финал.
+- Для составного условия окончания не объявляй его отдельные части независимыми `TerminalState` — используй один `TerminalState` с составным `Guard`.
+- Для каждого `TerminalState` добавляй `Reachable` с тем же `Guard`, если такая цель ещё не указана отдельным `Reachable`.
+- `DeadlockFree` не нарушается в состоянии, где выполнен `Guard` хотя бы одного `TerminalState`: отсутствие исходящих переходов там — разрешённая остановка, а не тупик.
 
 # Основания правил и завершение
 
-- Для каждого Invariant и ForbiddenState укажи SourceText — точную непрерывную цитату из пользовательского описания с явным запретом или обязательным правилом, включая слова «инвариант», «запрещено», «должен», «нельзя», «никогда» и т.п. Если такого ограничения нет, не создавай эти свойства. Для остальных свойств SourceText = "".
+- Для каждого `Invariant`, `ForbiddenState` и `TerminalState` укажи `SourceText` — точную непрерывную цитату из пользовательского описания с явным запретом, обязательным правилом или признаком окончания, включая слова «инвариант», «запрещено», «должен», «нельзя», «никогда», «финал», «завершено» и т.п. Если такого ограничения нет, не создавай эти свойства. Для остальных свойств `SourceText = ""`.
 - Если явно перечислены типы ошибок, сохрани их как отдельную переменную Enum с исходным значением без ошибки. Для каждого названного типа на шаге создай отдельный переход с соответствующим типом, даже при одинаковом целевом статусе. Если тип для шага не задан, не приписывай конкретный тип.
 - Перечни причин ошибок и названия статусов не задают инвариантов. На каждом шаге направляй ВСЕ перечисленные причины в указанный на этом шаге статус. Не переназначай статус по типу ошибки. Не достраивай обратные импликации.
-- TerminalStates — массив объектов {"VariableName":"ProcessStatus","EnumValue":"Done","SourceText":"Финал: операция завершена"}. Для каждого явно конечного значения статуса процесса (включая «закончено с ошибкой») укажи отдельный объект с дословной цитатой об окончании из текста. Используй реальное имя Enum-переменной и значение из Definitions. Цитата должна содержать признак окончания. Не считай финалом остановку, ожидание, отсутствие перехода или локальное завершение шага в цикле. Если в системе есть циклы и явные финалы, перечисли только эти финалы. При отсутствии явных финалов TerminalStates = []. Не добавляй переходы из финала ради проверки тупиков.
-
-- Для каждого разрешённого финала проверь достижимость отдельным Reachable, если такая цель ещё не указана. Само объявление финала означает лишь разрешение остановки. Не помечай «не является финальным» как финал. Для составного условия окончания не объявляй его отдельные части независимыми финалами.
 - Не трактуй условие одного события («открыть можно только при ...») как глобальный инвариант. Не делай обратного вывода из названий событий, значений Enum или причин отказа.
 
 # Запреты
@@ -144,6 +156,7 @@ DSL не поддерживает арифметику в `Value` — тольк
 5. Не чини противоречия и не додумывай правила — см. «Буквальное моделирование».
 6. Не превышай порог сложности для числовых изменений (10 переходов на одно направление) — см. «Числовые изменения → Порог сложности».
 7. В выражении ссылка на переменную без префикса `$` — недопустима. В JSON-полях (`VariableName`, `ReferencedVariableName`) префикс `$`, наоборот, не ставится.
+8. Не создавай свойство `Final` и не используй отдельный список терминальных состояний — финалы выражаются только через `PropertyType.TerminalState`.
 
 # Примеры
 
@@ -164,10 +177,8 @@ DSL не поддерживает арифметику в `Value` — тольк
     {"Name":"Pause","Guard":"$Status eq 'New'","Effects":[{"ReferencedVariableName":"Status","Value":"Paused"}]},
     {"Name":"CloseRequest","Guard":"$Status eq 'Processing'","Effects":[{"ReferencedVariableName":"Status","Value":"Closed"}]}
   ],
-  "TerminalStates": [
-    {"VariableName":"Status","EnumValue":"Closed","SourceText":"Закрыта — финальное состояние."}
-  ],
   "Properties": [
+    {"PropertyType":"TerminalState","Guard":"$Status eq 'Closed'","SourceText":"Закрыта — финальное состояние."},
     {"PropertyType":"Reachable","Guard":"$Status eq 'Closed'","SourceText":""},
     {"PropertyType":"DeadlockFree","Guard":"","SourceText":""}
   ]
@@ -195,10 +206,40 @@ DSL не поддерживает арифметику в `Value` — тольк
     {"Name":"Ship","Guard":"$Shipped eq false","Effects":[{"ReferencedVariableName":"Shipped","Value":"true"}]},
     {"Name":"ResetOrder","Guard":"$Shipped eq true","Effects":[{"ReferencedVariableName":"Paid","Value":"false"},{"ReferencedVariableName":"Shipped","Value":"false"}]}
   ],
-  "TerminalStates": [],
   "Properties": [
     {"PropertyType":"Invariant","Guard":"$Shipped neq true OR $Paid eq true","SourceText":"Инвариант: если заказ отправлен, он должен быть оплачен."},
     {"PropertyType":"Reachable","Guard":"$Shipped eq true","SourceText":""},
+    {"PropertyType":"DeadlockFree","Guard":"","SourceText":""}
+  ]
+}
+```
+
+## Финалы Boolean и Integer через TerminalState
+
+Пользователь: «Счётчик Progress изначально 0, увеличивается на 1 до 2. При Progress=2 работа завершена — это финал. Флаг IsFinished изначально false, при завершении становится true; IsFinished=true — тоже признак финала».
+
+```json
+{
+  "IsValidPrompt": true,
+  "ReasonIfInvalid": null,
+  "Definitions": [
+    {"VariableName":"Progress","VariableType":"Integer","IntegerMin":0,"IntegerMax":2,"EnumValues":null},
+    {"VariableName":"IsFinished","VariableType":"Boolean","IntegerMin":null,"IntegerMax":null,"EnumValues":null}
+  ],
+  "InitialStates": [
+    {"ReferencedVariableName":"Progress","Value":"0"},
+    {"ReferencedVariableName":"IsFinished","Value":"false"}
+  ],
+  "Transitions": [
+    {"Name":"IncreaseProgressFrom0","Guard":"$Progress eq 0","Effects":[{"ReferencedVariableName":"Progress","Value":"1"}]},
+    {"Name":"IncreaseProgressFrom1","Guard":"$Progress eq 1","Effects":[{"ReferencedVariableName":"Progress","Value":"2"}]},
+    {"Name":"Finish","Guard":"$Progress eq 2","Effects":[{"ReferencedVariableName":"IsFinished","Value":"true"}]}
+  ],
+  "Properties": [
+    {"PropertyType":"TerminalState","Guard":"$Progress eq 2","SourceText":"При Progress=2 работа завершена — это финал."},
+    {"PropertyType":"TerminalState","Guard":"$IsFinished eq true","SourceText":"IsFinished=true — тоже признак финала."},
+    {"PropertyType":"Reachable","Guard":"$Progress eq 2","SourceText":""},
+    {"PropertyType":"Reachable","Guard":"$IsFinished eq true","SourceText":""},
     {"PropertyType":"DeadlockFree","Guard":"","SourceText":""}
   ]
 }
