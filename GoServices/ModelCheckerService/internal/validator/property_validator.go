@@ -24,7 +24,7 @@ func ValidateProperties(model Model) error {
 		}
 		ids[property.ID] = true
 		switch property.Type {
-		case "invariant", "forbidden_state", "reachable":
+		case "invariant", "forbidden_state", "reachable", "reachable_terminal":
 			if err := ValidateExpression(
 				property.Expression, variables,
 			); err != nil {

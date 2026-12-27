@@ -146,6 +146,8 @@ func convertProperty(
 		property.Type = "invariant"
 	case "ForbiddenState":
 		property.Type = "forbidden_state"
+	case "ReachableTerminal":
+		property.Type = "reachable_terminal"
 	case "Reachable":
 		property.Type = "reachable"
 	case "DeadlockFree":

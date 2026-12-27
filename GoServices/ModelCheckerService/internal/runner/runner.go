@@ -37,7 +37,7 @@ func Run(
 	}
 	config := "SPECIFICATION Spec\n"
 	switch propertyType {
-	case "invariant", "forbidden_state", "reachable":
+	case "invariant", "forbidden_state", "reachable", "reachable_terminal":
 		config += "INVARIANT " + propertyID + "\n"
 	case "deadlock_free":
 	default:

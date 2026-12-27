@@ -67,6 +67,11 @@ func ValidateProperties(original, corrected json.RawMessage) error {
 			return fmt.Errorf("property %d was removed or changed", i+1)
 		}
 	}
+	for j, p := range newModel.Properties {
+		if !used[j] && p.PropertyType == "ReachableTerminal" {
+			return fmt.Errorf("terminal state added")
+		}
+	}
 	return nil
 }
 
