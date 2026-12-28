@@ -113,20 +113,3 @@ func TestCorrectionCannotHideDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestTerminalProperty(t *testing.T) {
-	original := json.RawMessage(`{"Properties":[{"PropertyType":"DeadlockFree"}]}`)
-	model := json.RawMessage(`{"Properties":[{"PropertyType":"DeadlockFree"},{"PropertyType":"ReachableTerminal","Guard":{"Infix":[1]}}]}`)
-	if ValidateProperties(original, model) == nil || ValidateProperties(model, original) == nil {
-		t.Fatal("changed endpoints accepted")
-	}
-	if err := ValidateProperties(model, model); err != nil {
-		t.Fatal(err)
-	}
-	result := json.RawMessage(`{"status":"CHECK_COMPLETED","results":[
- {"property_id":"Property1","property_type":"deadlock_free","status":"PROPERTY_HOLDS"},
- {"property_id":"Property2","property_type":"reachable_terminal","status":"PROPERTY_VIOLATED"}]}`)
-	if violated, err := checkVerification(model, result); err != nil || !violated {
-		t.Fatal(violated, err)
-	}
-}

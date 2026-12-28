@@ -65,25 +65,15 @@ func Compile(model validator.Model) (string, error) {
 		}
 	}
 	b.WriteString("\nNext ==\n")
-	for _, t := range model.Transitions {
-		b.WriteString("    \\/ " + t.Name + "\n")
-	}
-	// A terminal guard permits stopping without disabling outgoing transitions.
-	hasNext := len(model.Transitions) > 0 || len(model.TerminalStates) > 0
-	for _, p := range model.Properties {
-		if p.Type != "reachable_terminal" {
-			continue
-		}
-		guard, err := CompileExpression(p.Expression)
-		if err != nil {
-			return "", fmt.Errorf("property %s: %w", p.ID, err)
-		}
-		fmt.Fprintf(&b, "    \\/ ((%s) /\\ UNCHANGED vars)\n", guard)
-		hasNext = true
-	}
-	if !hasNext {
+	if len(model.Transitions) == 0 && len(model.TerminalStates) == 0 {
 		b.WriteString("    FALSE\n")
+	} else {
+		for _, t := range model.Transitions {
+			b.WriteString("    \\/ " + t.Name + "\n")
+		}
 	}
+	// Allow stuttering only at declared process endpoints. This adds no
+	// reachable state and leaves every original transition enabled.
 	for _, terminal := range model.TerminalStates {
 		value, err := valueToTLA(terminal.EnumValue)
 		if err != nil {
@@ -104,7 +94,7 @@ func Compile(model validator.Model) (string, error) {
 		}
 		switch property.Type {
 		case "invariant":
-		case "forbidden_state", "reachable", "reachable_terminal":
+		case "forbidden_state", "reachable":
 			expr = "~(" + expr + ")"
 		default:
 			return "", fmt.Errorf(

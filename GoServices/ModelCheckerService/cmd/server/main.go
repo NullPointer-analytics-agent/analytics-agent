@@ -8,7 +8,6 @@ import (
 
 	"modelchecker/internal/compiler"
 	"modelchecker/internal/runner"
-	"modelchecker/internal/validator"
 )
 
 type Response struct {
@@ -60,29 +59,14 @@ func checkHandler(w http.ResponseWriter, r *http.Request) {
 		jarPath = "/app/tools/tla2tools.jar"
 	}
 
-	json.NewEncoder(w).Encode(checkProperties(model.Properties, code, jarPath, runner.Run))
-}
-
-func checkProperties(properties []validator.Property, code, jarPath string, run func(string, string, string, string) runner.Result) Response {
 	response := Response{
 		Status:  "CHECK_COMPLETED",
 		Engine:  "TLC",
 		Results: []runner.PropertyResult{},
 	}
 
-	// Reuse reachability proofs only within this model, preserving each property ID.
-	proofs := make(map[string]runner.PropertyResult)
-	for _, property := range properties {
-		var guard string
-		if property.Type == "reachable" || property.Type == "reachable_terminal" {
-			guard, _ = compiler.CompileExpression(property.Expression)
-			if proof, ok := proofs[guard]; ok {
-				proof.PropertyID, proof.PropertyType = property.ID, property.Type
-				response.Results = append(response.Results, proof)
-				continue
-			}
-		}
-		result := run(
+	for _, property := range model.Properties {
+		result := runner.Run(
 			code,
 			jarPath,
 			property.ID,
@@ -93,9 +77,6 @@ func checkProperties(properties []validator.Property, code, jarPath string, run 
 			property.ID,
 			property.Type,
 		)
-		if guard != "" && (propertyResult.Status == "PROPERTY_HOLDS" || propertyResult.Status == "PROPERTY_VIOLATED") {
-			proofs[guard] = propertyResult
-		}
 		response.Results = append(response.Results, propertyResult)
 		if propertyResult.Status == "ENGINE_ERROR" ||
 			propertyResult.Status == "TIMEOUT" {
@@ -109,7 +90,7 @@ func checkProperties(properties []validator.Property, code, jarPath string, run 
 		}
 	}
 
-	return response
+	json.NewEncoder(w).Encode(response)
 }
 
 func main() {
