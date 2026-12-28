@@ -6,6 +6,7 @@ namespace SharedClasses.Responses.BehaviourModel.Parsed;
 
 public class ParsedProperty
 {
+    public string? SourceText { get; set; }
     public PropertyType PropertyType { get; set; }
     public ParsedExpression? Guard { get; set; }
 }

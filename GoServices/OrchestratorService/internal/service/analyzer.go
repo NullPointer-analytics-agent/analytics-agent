@@ -104,19 +104,19 @@ func (a *Analyzer) Analyze(
 			Err:   err,
 		}
 	}
+	hasViolation, err := checkVerification(model, verification)
+	if err != nil {
+		return nil, &AnalysisError{
+			Stage: "model_checker",
+			Err:   err,
+		}
+	}
 	result.Verification = verification
 	if err := send(map[string]interface{}{
 		"type":   "model_checker_result",
 		"result": verification,
 	}); err != nil {
 		return nil, err
-	}
-	hasViolation, err := checkVerification(verification)
-	if err != nil {
-		return nil, &AnalysisError{
-			Stage: "model_checker",
-			Err:   err,
-		}
 	}
 	result.HasViolation = hasViolation
 	if err := sendStatus(send, "LLMWritingExplanation"); err != nil {

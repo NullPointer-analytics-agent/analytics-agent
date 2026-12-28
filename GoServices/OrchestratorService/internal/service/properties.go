@@ -11,8 +11,14 @@ type ModelProperty struct {
 	Guard        json.RawMessage `json:"Guard"`
 }
 
+type terminalState struct {
+	VariableName string
+	EnumValue    string
+}
+
 type ModelProperties struct {
-	Properties []ModelProperty `json:"Properties"`
+	TerminalStates []terminalState
+	Properties     []ModelProperty `json:"Properties"`
 }
 
 func ValidateProperties(original, corrected json.RawMessage) error {
@@ -25,6 +31,17 @@ func ValidateProperties(original, corrected json.RawMessage) error {
 	}
 	if len(oldModel.Properties) == 0 {
 		return fmt.Errorf("original model has no properties")
+	}
+	// A correction cannot hide a deadlock by declaring a new endpoint.
+	endpoints := func(model ModelProperties) map[terminalState]bool {
+		set := make(map[terminalState]bool)
+		for _, state := range model.TerminalStates {
+			set[state] = true
+		}
+		return set
+	}
+	if !reflect.DeepEqual(endpoints(oldModel), endpoints(newModel)) {
+		return fmt.Errorf("terminal states changed")
 	}
 	used := make([]bool, len(newModel.Properties))
 	for i, oldProperty := range oldModel.Properties {

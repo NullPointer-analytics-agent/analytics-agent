@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"orchestrator/internal/client"
 	"orchestrator/internal/service"
@@ -51,7 +52,8 @@ func (h *Handler) Analyze(
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 	var request AnalyzeRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&request); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
@@ -97,6 +99,10 @@ func (h *Handler) Analyze(
 			send,
 		)
 		if err != nil {
+			if result != nil && result.Original != nil {
+				sendError(send, "correction", err)
+				return
+			}
 			handleError(send, err)
 			return
 		}
