@@ -252,7 +252,8 @@ async function askLLM(sessionId: number | null) {
         currentSession.statusText = 'Есть нарушения'
       } else if (
         frame.result.status !== 'CHECK_COMPLETED' ||
-        !results.length || results.some((r) => r.status !== 'PROPERTY_HOLDS')
+        !results.length ||
+        results.some((r) => r.status !== 'PROPERTY_HOLDS')
       ) {
         currentSession.status = 'warning'
         currentSession.statusText = 'Проверка не завершена'
@@ -599,10 +600,17 @@ function confirmDiscardDraft(): boolean {
 
 function newDialog() {
   if (!confirmDiscardDraft()) return
+
   isEditing.value = false
   activeSessionId.value = null
   requirements.value = ''
   isStartDialog.value = false
+
+  // На телефоне после создания нового диалога
+  // закрываем меню и показываем главный экран.
+  if (window.matchMedia('(max-width: 800px)').matches) {
+    sidebarOpen.value = false
+  }
 }
 
 function openSession(session: Session) {
