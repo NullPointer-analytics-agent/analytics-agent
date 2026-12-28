@@ -8,8 +8,7 @@ export interface VariableDefinition {
   EnumValues: string[] | null
 }
 
-export type PropertyType =
-  'Invariant' | 'Reachable' | 'ForbiddenState' | 'DeadlockFree' | 'ReachableTerminal'
+export type PropertyType = 'Invariant' | 'Reachable' | 'ForbiddenState' | 'DeadlockFree'
 
 export interface ValueContainer {
   EnumValue: string | null
@@ -98,8 +97,7 @@ export interface Trace {
 
 export interface PropertyResult {
   property_id: string
-  property_type:
-    'invariant' | 'forbidden_state' | 'reachable' | 'deadlock_free' | 'reachable_terminal'
+  property_type: 'invariant' | 'forbidden_state' | 'reachable' | 'deadlock_free'
   status: 'PROPERTY_HOLDS' | 'PROPERTY_VIOLATED' | 'TIMEOUT' | 'ENGINE_ERROR'
   counterexample?: Trace // последовательность состояний, приводящая к нарушению свойства
   witness?: Trace // последовательность состояний, подтверждающая достижимость

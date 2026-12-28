@@ -222,7 +222,6 @@ function formatPropertyName(type: PropertyType): string {
   const names: Record<PropertyType, string> = {
     Invariant: 'Инвариант',
     Reachable: 'Достижимость',
-    ReachableTerminal: 'Достижимость финала',
     ForbiddenState: 'Запрещённое состояние',
     DeadlockFree: 'Отсутствие тупиков',
   }
@@ -233,7 +232,6 @@ function formatPropertyName(type: PropertyType): string {
 const checkerPropertyNames: Record<string, string> = {
   invariant: 'Инвариант',
   reachable: 'Достижимость',
-  reachable_terminal: 'Достижимость финала',
   forbidden_state: 'Запрещённое состояние',
   deadlock_free: 'Отсутствие тупиков',
 }
@@ -243,14 +241,6 @@ const propertyStatusTexts: Record<string, string> = {
   PROPERTY_VIOLATED: 'Нарушено',
   TIMEOUT: 'Таймаут',
   ENGINE_ERROR: 'Ошибка движка',
-}
-
-function formatPropertyStatus(result: PropertyResult): string {
-  if (result.property_type === 'reachable_terminal') {
-    if (result.status === 'PROPERTY_HOLDS') return 'Достижим'
-    if (result.status === 'PROPERTY_VIOLATED') return 'Недостижим'
-  }
-  return propertyStatusTexts[result.status] ?? result.status
 }
 
 const propertyStatusClasses: Record<string, string> = {
@@ -329,10 +319,7 @@ function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; row
   if (result.witness) {
     traces.push({
       kind: 'witness',
-      title:
-        result.property_type === 'reachable_terminal'
-          ? 'Путь к финальному состоянию'
-          : 'Свидетельство достижимости',
+      title: 'Свидетельство достижимости',
       rows: traceRows(result.witness),
     })
   }
@@ -590,9 +577,9 @@ function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; row
       </button>
       <div v-show="!checkerCollapsed" class="result-panel-body">
         <p class="panel-lead">
-          Для каждого свойства показан результат проверки. Для достижимости достаточно одного пути к
-          цели. Финальное состояние разрешает завершение процесса и не считается тупиком. Если
-          проверка нашла путь к цели или контрпример, ниже показаны его шаги.
+          Для каждого правила проверено, выполняется ли оно во всех возможных сценариях. Если
+          правило нарушено, ниже показан сценарий по шагам: что происходило и какие значения
+          принимали переменные.
         </p>
         <div class="checker-summary">
           <span
@@ -624,7 +611,7 @@ function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; row
                 {{ checkerPropertyNames[res.property_type] ?? res.property_type }}
               </span>
               <span class="checker-badge" :class="propertyStatusClasses[res.status]">
-                {{ formatPropertyStatus(res) }}
+                {{ propertyStatusTexts[res.status] ?? res.status }}
               </span>
             </div>
             <div v-if="propertyFormula(res, index)" class="property-guard">
@@ -668,13 +655,7 @@ function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; row
                         Начальное состояние
                       </span>
                       <span v-if="i === item.rows.length - 1" class="trace-flag">
-                        {{
-                          item.kind === 'counterexample'
-                            ? 'Нарушение'
-                            : res.property_type === 'reachable_terminal'
-                              ? 'Финал достигнут'
-                              : 'Цель достигнута'
-                        }}
+                        {{ item.kind === 'counterexample' ? 'Нарушение' : 'Цель достигнута' }}
                       </span>
                     </div>
                     <div class="trace-vars">
@@ -780,7 +761,7 @@ function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; row
                 {{ checkerPropertyNames[res.property_type] ?? res.property_type }}
               </span>
               <span class="checker-badge" :class="propertyStatusClasses[res.status]">
-                {{ formatPropertyStatus(res) }}
+                {{ propertyStatusTexts[res.status] ?? res.status }}
               </span>
             </div>
             <p v-if="res.error" class="error-content">{{ res.error }}</p>
@@ -885,7 +866,7 @@ function tracesOf(result: PropertyResult): { kind: TraceKind; title: string; row
                     {{ checkerPropertyNames[res.property_type] ?? res.property_type }}
                   </span>
                   <span class="checker-badge" :class="propertyStatusClasses[res.status]">
-                    {{ formatPropertyStatus(res) }}
+                    {{ propertyStatusTexts[res.status] ?? res.status }}
                   </span>
                 </div>
                 <div v-if="fixedPropertyFormula(res, index)" class="property-guard">

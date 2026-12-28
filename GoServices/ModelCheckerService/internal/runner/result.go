@@ -51,7 +51,7 @@ func InterpretResult(
 			response.Status = "PROPERTY_HOLDS"
 			return response
 		}
-	case "reachable", "reachable_terminal":
+	case "reachable":
 		if violated {
 			response.Status = "PROPERTY_HOLDS"
 			response.Witness = ParseCounterexample(
